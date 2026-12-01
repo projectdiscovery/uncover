@@ -84,34 +84,32 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 	}
 
 	for _, shodanResult := range shodanResponse.Results {
-		result := sources.Result{Source: agent.Name()}
-		if port, ok := shodanResult["port"]; ok {
-			result.Port = int(port.(float64))
-		}
-		if ip, ok := shodanResult["ip_str"]; ok {
-			result.IP = ip.(string)
-		}
-		if hostnames, ok := shodanResult["hostnames"]; ok {
-			if _, ok := hostnames.([]interface{}); ok {
-				for _, hostname := range hostnames.([]interface{}) {
-					result.Host = fmt.Sprint(hostname)
-				}
-			}
-			raw, _ := json.Marshal(shodanResult)
-			result.Raw = raw
-			if !sources.SendResult(ctx, results, result) {
-				return shodanResponse
-			}
-		} else {
-			raw, _ := json.Marshal(shodanResult)
-			result.Raw = raw
-			if !sources.SendResult(ctx, results, result) {
-				return shodanResponse
-			}
+		result := shodanMatchToResult(agent.Name(), shodanResult)
+		if !sources.SendResult(ctx, results, result) {
+			return shodanResponse
 		}
 	}
 
 	return shodanResponse
+}
+
+// shodanMatchToResult converts one shodan match to a result. Fields that are
+// missing, null or of an unexpected type are skipped instead of panicking.
+func shodanMatchToResult(source string, match map[string]interface{}) sources.Result {
+	result := sources.Result{Source: source}
+	if port, ok := match["port"].(float64); ok {
+		result.Port = int(port)
+	}
+	if ip, ok := match["ip_str"].(string); ok {
+		result.IP = ip
+	}
+	if hostnames, ok := match["hostnames"].([]interface{}); ok {
+		for _, hostname := range hostnames {
+			result.Host = fmt.Sprint(hostname)
+		}
+	}
+	result.Raw, _ = json.Marshal(match)
+	return result
 }
 
 type ShodanRequest struct {
