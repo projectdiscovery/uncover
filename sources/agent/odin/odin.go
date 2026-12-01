@@ -13,7 +13,7 @@ import (
 
 type Agent struct{}
 
-const (
+var (
 	OdinAPIURL = "https://api.odin.io/v1/hosts/search"
 )
 
@@ -37,7 +37,8 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	go func() {
 		defer close(results)
 
-		totalFetched := 0
+		totalEmitted := 0
+		totalHosts := 0
 		var startCursor []float64
 
 		for {
@@ -51,20 +52,25 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			if len(startCursor) == 2 {
 				reqBody.Start = startCursor
 			}
-			odinResp := agent.query(ctx, session, &reqBody, results)
+			// one host can carry many services, and each service is an
+			// emitted result, so the page size alone cannot enforce the
+			// limit; the emit loop below stops at it.
+			emitted, odinResp := agent.query(ctx, session, &reqBody, results, query.Limit-totalEmitted)
+			totalEmitted += emitted
 			if odinResp == nil {
 				break
 			}
 
 			countData := len(odinResp.Data)
-			totalFetched += countData
-
+			totalHosts += countData
 			if countData == 0 {
 				break
 			}
 			startCursor = odinResp.Pagination.Last
 
-			if totalFetched >= query.Limit || totalFetched >= odinResp.Pagination.Total {
+			// Pagination.Total counts hosts, so the host count ends
+			// pagination; the emitted-result count enforces the limit.
+			if totalEmitted >= query.Limit || totalHosts >= odinResp.Pagination.Total {
 				break
 			}
 		}
@@ -73,17 +79,20 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	return results, nil
 }
 
-func (agent *Agent) query(ctx context.Context, session *sources.Session, odinReq *OdinRequest, results chan sources.Result) *OdinResponse {
+// query fetches one page and emits one result per service, stopping after
+// remainingLimit results (no cap when remainingLimit <= 0). It returns how
+// many results were emitted, and the page, unless the page could not be read.
+func (agent *Agent) query(ctx context.Context, session *sources.Session, odinReq *OdinRequest, results chan sources.Result, remainingLimit int) (int, *OdinResponse) {
 	reqBody, err := json.Marshal(odinReq)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: fmt.Errorf("failed to marshal request: %v", err)})
-		return nil
+		return 0, nil
 	}
 
 	httpReq, err := sources.NewHTTPRequest(ctx, http.MethodPost, OdinAPIURL, bytes.NewReader(reqBody))
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
-		return nil
+		return 0, nil
 	}
 
 	httpReq.Header.Set("X-API-Key", session.Keys.OdinToken)
@@ -92,7 +101,7 @@ func (agent *Agent) query(ctx context.Context, session *sources.Session, odinReq
 	resp, err := session.Do(httpReq, agent.Name())
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
-		return nil
+		return 0, nil
 	}
 	defer func() {
 		_ = resp.Body.Close()
@@ -101,11 +110,15 @@ func (agent *Agent) query(ctx context.Context, session *sources.Session, odinReq
 	var odinResp OdinResponse
 	if err := json.NewDecoder(resp.Body).Decode(&odinResp); err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: fmt.Errorf("failed to decode odin response: %v", err)})
-		return nil
+		return 0, nil
 	}
 
+	emitted := 0
 	for _, host := range odinResp.Data {
 		for _, svc := range host.Services {
+			if remainingLimit > 0 && emitted >= remainingLimit {
+				return emitted, &odinResp
+			}
 			result := sources.Result{
 				Source: agent.Name(),
 				IP:     host.IP,
@@ -115,10 +128,11 @@ func (agent *Agent) query(ctx context.Context, session *sources.Session, odinReq
 			result.Raw = rawBytes
 
 			if !sources.SendResult(ctx, results, result) {
-				return &odinResp
+				return emitted, &odinResp
 			}
+			emitted++
 		}
 	}
 
-	return &odinResp
+	return emitted, &odinResp
 }
