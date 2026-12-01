@@ -47,11 +47,11 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				break
 			}
 
-			if numberOfResults > query.Limit || len(netlasResponse.Items) == 0 {
+			numberOfResults += len(netlasResponse.Items)
+
+			if numberOfResults >= query.Limit || len(netlasResponse.Items) == 0 {
 				break
 			}
-
-			numberOfResults += len(netlasResponse.Items)
 		}
 	}()
 
