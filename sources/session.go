@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/projectdiscovery/ratelimit"
@@ -125,8 +126,42 @@ func (s *Session) Do(request *retryablehttp.Request, source string) (*http.Respo
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		requestURL, _ := url.QueryUnescape(request.String())
-		return resp, fmt.Errorf("unexpected status code %d received from %s", resp.StatusCode, requestURL)
+		return resp, fmt.Errorf("unexpected status code %d received from %s", resp.StatusCode, redactedRequestURL(request))
 	}
 	return resp, nil
+}
+
+// credentialQueryParams are query parameter names engines use to pass API
+// keys in the URL (shodan, fofa, hunter and google all do).
+var credentialQueryParams = map[string]struct{}{
+	"key":     {},
+	"api-key": {},
+	"apikey":  {},
+	"api_key": {},
+	"token":   {},
+	"secret":  {},
+}
+
+// redactedRequestURL returns the request URL with the values of
+// credential-named query parameters masked, so errors built from it are
+// safe to print and paste into issue reports.
+func redactedRequestURL(request *retryablehttp.Request) string {
+	if request == nil {
+		return ""
+	}
+	parsed, err := url.Parse(request.String())
+	if err != nil {
+		return ""
+	}
+	query := parsed.Query()
+	for name, values := range query {
+		if _, ok := credentialQueryParams[strings.ToLower(name)]; !ok {
+			continue
+		}
+		for i := range values {
+			values[i] = "xxxxx"
+		}
+	}
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
 }
