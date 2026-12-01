@@ -28,3 +28,26 @@ func TestSessionRetry(t *testing.T) {
 	require.ErrorContains(t, err, "giving up after 6 attempts")
 	require.Nil(t, resp)
 }
+
+// A non-200 response must not leak API keys carried in the query string
+// (shodan, fofa, hunter and google all authenticate that way).
+func TestSessionErrorRedactsCredentialParams(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	session, err := NewSession(&Keys{}, 0, 5, 0, []string{"shodan"}, time.Second, "")
+	require.NoError(t, err)
+
+	request, err := retryablehttp.NewRequest(http.MethodGet,
+		server.URL+"/search?key=SECRET-TOKEN&query=visible-term&api-key=ANOTHER-SECRET", nil)
+	require.NoError(t, err)
+
+	_, err = session.Do(request, "shodan")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "SECRET-TOKEN", "api key leaked into error output")
+	require.NotContains(t, err.Error(), "ANOTHER-SECRET", "api key leaked into error output")
+	require.Contains(t, err.Error(), "visible-term", "non-credential query params should stay for debugging")
+	require.Contains(t, err.Error(), "401")
+}
