@@ -16,6 +16,10 @@ const (
 	MaxPerPage = 100
 )
 
+// ServerURL overrides the censys API endpoint; empty keeps the SDK default.
+// It exists so tests can point the agent at a local server.
+var ServerURL string
+
 type Agent struct{}
 
 func (agent *Agent) Name() string {
@@ -27,20 +31,24 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 		return nil, errors.New("empty censys keys")
 	}
 
-	s := censyssdkgo.New(
+	sdkOptions := []censyssdkgo.SDKOption{
 		censyssdkgo.WithOrganizationID(session.Keys.CensysOrgId),
 		censyssdkgo.WithSecurity(session.Keys.CensysToken),
 		censyssdkgo.WithClient(
 			session.Client.HTTPClient,
 		),
-	)
+	}
+	if ServerURL != "" {
+		sdkOptions = append(sdkOptions, censyssdkgo.WithServerURL(ServerURL))
+	}
+	s := censyssdkgo.New(sdkOptions...)
 
 	results := make(chan sources.Result)
 
 	go func() {
 		defer close(results)
 
-		var numberOfResults int
+		numberOfResults := 0
 		nextCursor := ""
 		for {
 			if ctx.Err() != nil {
@@ -51,20 +59,22 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				PerPage: MaxPerPage,
 				Cursor:  nextCursor,
 			}
-			censysResponse := agent.query(ctx, s, censysRequest, results)
+			// one hit carries many endpoints, and each endpoint is an
+			// emitted result, so the hit count cannot enforce the limit;
+			// the emit loop stops at it.
+			emitted, censysResponse := agent.query(ctx, s, censysRequest, results, query.Limit-numberOfResults)
+			numberOfResults += emitted
 			if censysResponse == nil {
 				break
 			}
-			hasNextCursor := false
-			if censysResponse.ResponseEnvelopeSearchQueryResponse.Result != nil && censysResponse.ResponseEnvelopeSearchQueryResponse.Result.NextPageToken != "" {
-				hasNextCursor = true
-			}
-
-			if !hasNextCursor || numberOfResults > query.Limit || len(censysResponse.ResponseEnvelopeSearchQueryResponse.Result.Hits) == 0 {
+			result := censysResponse.ResponseEnvelopeSearchQueryResponse.Result
+			if result == nil || result.NextPageToken == "" || len(result.Hits) == 0 {
 				break
 			}
-			nextCursor = censysResponse.ResponseEnvelopeSearchQueryResponse.Result.NextPageToken
-			numberOfResults += len(censysResponse.ResponseEnvelopeSearchQueryResponse.Result.Hits)
+			if query.Limit > 0 && numberOfResults >= query.Limit {
+				break
+			}
+			nextCursor = result.NextPageToken
 		}
 	}()
 
@@ -81,16 +91,28 @@ func (agent *Agent) queryURL(ctx context.Context, s *censyssdkgo.SDK, censysRequ
 	})
 }
 
-func (agent *Agent) query(ctx context.Context, s *censyssdkgo.SDK, censysRequest *CensysRequest, results chan sources.Result) *operations.V3GlobaldataSearchQueryResponse {
+// query fetches one page and emits one result per endpoint, stopping after
+// remainingLimit results (no cap when remainingLimit <= 0). It returns how
+// many results were emitted, and the page, unless the page could not be read.
+func (agent *Agent) query(ctx context.Context, s *censyssdkgo.SDK, censysRequest *CensysRequest, results chan sources.Result, remainingLimit int) (int, *operations.V3GlobaldataSearchQueryResponse) {
 	resp, err := agent.queryURL(ctx, s, censysRequest)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
-		return nil
+		return 0, nil
 	}
 
+	emitted := 0
 	if result := resp.ResponseEnvelopeSearchQueryResponse.Result; result != nil {
 		for _, censysResult := range result.Hits {
+			// a query can match other asset types (hosts, certificates);
+			// those hits carry no web property endpoints.
+			if censysResult.WebpropertyV1 == nil {
+				continue
+			}
 			for _, host := range censysResult.WebpropertyV1.Resource.Endpoints {
+				if remainingLimit > 0 && emitted >= remainingLimit {
+					return emitted, resp
+				}
 				out := sources.Result{Source: agent.Name()}
 				if host.IP != nil {
 					out.IP = *host.IP
@@ -107,13 +129,14 @@ func (agent *Agent) query(ctx context.Context, s *censyssdkgo.SDK, censysRequest
 				raw, _ := json.Marshal(host)
 				out.Raw = raw
 				if !sources.SendResult(ctx, results, out) {
-					return resp
+					return emitted, resp
 				}
+				emitted++
 			}
 		}
 	}
 
-	return resp
+	return emitted, resp
 }
 
 type CensysRequest struct {
