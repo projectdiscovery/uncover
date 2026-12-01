@@ -33,7 +33,6 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 		defer close(results)
 
 		numberOfResults := 0
-		pageQuery := 1
 
 		escapedQuery := url.QueryEscape(query.Query)
 
@@ -49,10 +48,10 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			googleRequest := &Request{
 				SearchTerms: escapedQuery,
 				Count:       size,
-				StartIndex:  pageQuery,
+				StartIndex:  numberOfResults + 1,
 			}
 
-			if numberOfResults > query.Limit {
+			if numberOfResults >= query.Limit {
 				break
 			}
 
@@ -66,7 +65,6 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			}
 
 			numberOfResults += len(queryResult)
-			pageQuery += 1
 		}
 	}()
 
