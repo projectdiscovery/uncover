@@ -57,3 +57,21 @@ func TestQueryAdvancesStartByResultIndex(t *testing.T) {
 	require.Equal(t, []string{"1", "11", "21"}, transport.starts)
 	require.Equal(t, 30, count)
 }
+
+func TestQueryCapsLimitAtAPIMaximum(t *testing.T) {
+	session, err := sources.NewSession(&sources.Keys{GoogleKey: "key", GoogleCX: "cx"}, 0, 5, 0, []string{"google"}, time.Second, "")
+	require.NoError(t, err)
+	session.RateLimits, err = ratelimit.NewMultiLimiter(context.Background(), &ratelimit.Options{IsUnlimited: true, Key: "google"})
+	require.NoError(t, err)
+	transport := &recordingTransport{}
+	session.Client.HTTPClient.Transport = transport
+
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: "site:example.com", Limit: 150})
+	require.NoError(t, err)
+
+	for result := range ch {
+		require.NoError(t, result.Error)
+	}
+	require.Len(t, transport.starts, 10)
+	require.Equal(t, "91", transport.starts[9])
+}
