@@ -11,8 +11,11 @@ import (
 	"github.com/projectdiscovery/uncover/sources"
 )
 
+var (
+	URL = "https://api.binaryedge.io/v2/query/ip/%s"
+)
+
 const (
-	URL  = "https://api.binaryedge.io/v2/query/ip/%s"
 	Size = 100
 )
 
@@ -30,17 +33,47 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	results := make(chan sources.Result)
 	go func() {
 		defer close(results)
-		agent.query(ctx, session, query.Query, results)
+
+		apiResponse, ok := agent.query(ctx, session, query.Query, results)
+		if !ok {
+			return
+		}
+
+		numberOfResults := 0
+		for _, event := range apiResponse.Events {
+			for _, item := range event.Results {
+				output := sources.Result{
+					Source: agent.Name(),
+					IP:     item.Target.IP,
+					Port:   item.Target.Port,
+				}
+				if raw, err := json.Marshal(item); err == nil {
+					output.Raw = raw
+				}
+				if !sources.SendResult(ctx, results, output) {
+					return
+				}
+				numberOfResults++
+				if query.Limit > 0 && numberOfResults >= query.Limit {
+					return
+				}
+			}
+		}
 	}()
 
 	return results, nil
 }
 
-func (agent *Agent) query(ctx context.Context, session *sources.Session, searchQuery string, results chan sources.Result) {
+// query fetches the results for the target. It reports false when the
+// response could not be read; the error is already sent as a result.
+func (agent *Agent) query(ctx context.Context, session *sources.Session, searchQuery string, results chan sources.Result) (*BinaryedgeResponse, bool) {
 	resp, err := agent.queryURL(ctx, session, URL, searchQuery)
 	if err != nil {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
-		return
+		return nil, false
 	}
 	defer func() {
 		_ = resp.Body.Close()
@@ -49,24 +82,9 @@ func (agent *Agent) query(ctx context.Context, session *sources.Session, searchQ
 	var apiResponse BinaryedgeResponse
 	if err := json.NewDecoder(resp.Body).Decode(&apiResponse); err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
-		return
+		return nil, false
 	}
-
-	for _, event := range apiResponse.Events {
-		for _, item := range event.Results {
-			output := sources.Result{
-				Source: agent.Name(),
-				IP:     item.Target.IP,
-				Port:   item.Target.Port,
-			}
-			if raw, err := json.Marshal(item); err == nil {
-				output.Raw = raw
-			}
-			if !sources.SendResult(ctx, results, output) {
-				return
-			}
-		}
-	}
+	return &apiResponse, true
 }
 
 func (agent *Agent) queryURL(ctx context.Context, session *sources.Session, baseURL, searchQuery string) (*http.Response, error) {
