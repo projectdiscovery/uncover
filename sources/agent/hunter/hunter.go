@@ -13,7 +13,7 @@ import (
 	"github.com/projectdiscovery/uncover/sources"
 )
 
-const (
+var (
 	URL = "https://hunter.qianxin.com/openApi/search?api-key=%s&search=%s&page=%d&page_size=%d&is_web=%d&start_time=%s&end_time=%s"
 )
 
@@ -44,6 +44,12 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 
 		numberOfResults := 0
 		page := 1
+		// page_size stays fixed for the whole query so numbered pages keep
+		// their boundaries; the final page is trimmed when emitting rows.
+		pageSize := Size
+		if query.Limit > 0 && query.Limit < pageSize {
+			pageSize = query.Limit
+		}
 		for {
 			if ctx.Err() != nil {
 				return
@@ -52,14 +58,14 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				ApiKey:     session.Keys.HunterToken,
 				Search:     query.Query,
 				Page:       page,
-				PageSize:   Size,
+				PageSize:   pageSize,
 				StatusCode: StatusCode,
 				PortFilter: PortFilter,
 				IsWeb:      IsWeb,
 				StartTime:  StartTime,
 				EndTime:    EndTime,
 			}
-			hunterResponse := agent.query(ctx, URL, session, hunterRequest, results)
+			hunterResponse := agent.query(ctx, URL, session, hunterRequest, results, query.Limit-numberOfResults)
 			if hunterResponse == nil {
 				break
 			}
@@ -67,7 +73,10 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			numberOfResults += len(hunterResponse.Data.Arr)
 			page++
 
-			if numberOfResults >= query.Limit || hunterResponse.Data.Total == 0 || len(hunterResponse.Data.Arr) == 0 {
+			if query.Limit > 0 && numberOfResults >= query.Limit {
+				break
+			}
+			if hunterResponse.Data.Total == 0 || len(hunterResponse.Data.Arr) == 0 {
 				break
 			}
 
@@ -77,7 +86,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	return results, nil
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, hunterRequest *Request, results chan sources.Result) *Response {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, hunterRequest *Request, results chan sources.Result, remaining int) *Response {
 	resp, err := agent.queryURL(ctx, session, URL, hunterRequest)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -95,7 +104,12 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		return nil
 	}
 	if hunterResponse.Code == http.StatusOK && hunterResponse.Data.Total > 0 {
+		emitted := 0
 		for _, hunterResult := range hunterResponse.Data.Arr {
+			if remaining > 0 && emitted >= remaining {
+				break
+			}
+			emitted++
 			result := sources.Result{Source: agent.Name()}
 			result.IP = hunterResult.IP
 			result.Port = hunterResult.Port
