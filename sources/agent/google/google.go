@@ -13,6 +13,8 @@ import (
 
 const (
 	baseURL = "https://www.googleapis.com/customsearch/v1?key=%s&cx=%s&q=%s&start=%d&num=%d"
+	// the Custom Search JSON API returns at most the first 100 results of a query
+	maxResults = 100
 )
 
 type Agent struct{}
@@ -33,9 +35,13 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 		defer close(results)
 
 		numberOfResults := 0
-		pageQuery := 1
 
 		escapedQuery := url.QueryEscape(query.Query)
+
+		limit := query.Limit
+		if limit > maxResults {
+			limit = maxResults
+		}
 
 		size := 10
 		if query.Limit < size {
@@ -49,10 +55,10 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			googleRequest := &Request{
 				SearchTerms: escapedQuery,
 				Count:       size,
-				StartIndex:  pageQuery,
+				StartIndex:  numberOfResults + 1,
 			}
 
-			if numberOfResults > query.Limit {
+			if numberOfResults >= limit {
 				break
 			}
 
@@ -66,7 +72,6 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			}
 
 			numberOfResults += len(queryResult)
-			pageQuery += 1
 		}
 	}()
 
