@@ -14,8 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newHunterServer serves 100 rows per page over 2 pages and records the
-// requested page_size values.
+// newHunterServer serves up to 200 rows over numbered pages and records the
+// requested page_size values. Each row's port is 8000 plus its position in
+// the overall result set.
 func newHunterServer(t *testing.T) (*httptest.Server, *[]int) {
 	t.Helper()
 	var requestedSizes []int
@@ -33,10 +34,8 @@ func newHunterServer(t *testing.T) (*httptest.Server, *[]int) {
 		}
 		resp := Response{Code: http.StatusOK}
 		resp.Data.Total = 200
-		if page <= 2 {
-			for i := 0; i < size; i++ {
-				resp.Data.Arr = append(resp.Data.Arr, ResponseDataArr{IP: "1.2.3.4", Port: 8000 + i, Domain: "example.com"})
-			}
+		for i := (page - 1) * size; i < page*size && i < resp.Data.Total; i++ {
+			resp.Data.Arr = append(resp.Data.Arr, ResponseDataArr{IP: "1.2.3.4", Port: 8000 + i, Domain: "example.com"})
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(resp)
@@ -82,9 +81,23 @@ func TestQueryEnforcesLimitBelowPageSize(t *testing.T) {
 
 // A limit spanning pages must emit exactly the limit, not a whole extra page.
 func TestQueryEnforcesLimitAcrossPages(t *testing.T) {
-	server, _ := newHunterServer(t)
+	server, sizes := newHunterServer(t)
 	session := newTestSession(t, server)
 
 	results := collect(t, session, 150)
 	require.Len(t, results, 150, "limit must cap emitted rows across pages")
+	require.Equal(t, []int{100, 100}, *sizes, "page_size must stay constant so page boundaries do not shift")
+	for i, res := range results {
+		require.Equal(t, 8000+i, res.Port, "rows must be the first 150 of the result set without repeats")
+	}
+}
+
+// Without a limit every page is requested at the full page size.
+func TestQueryWithoutLimit(t *testing.T) {
+	server, sizes := newHunterServer(t)
+	session := newTestSession(t, server)
+
+	results := collect(t, session, 0)
+	require.Len(t, results, 200)
+	require.Equal(t, []int{100, 100, 100}, *sizes)
 }

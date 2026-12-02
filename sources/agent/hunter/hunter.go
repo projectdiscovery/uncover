@@ -44,15 +44,15 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 
 		numberOfResults := 0
 		page := 1
+		// page_size stays fixed for the whole query so numbered pages keep
+		// their boundaries; the final page is trimmed when emitting rows.
+		pageSize := Size
+		if query.Limit > 0 && query.Limit < pageSize {
+			pageSize = query.Limit
+		}
 		for {
 			if ctx.Err() != nil {
 				return
-			}
-			pageSize := Size
-			if query.Limit > 0 {
-				if remaining := query.Limit - numberOfResults; remaining < pageSize {
-					pageSize = remaining
-				}
 			}
 			hunterRequest := &Request{
 				ApiKey:     session.Keys.HunterToken,
