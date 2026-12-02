@@ -80,6 +80,9 @@ func (agent *Agent) query(ctx context.Context, session *sources.Session, googleR
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
 		return nil
 	}
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	var apiResponse Response
 	if resp.Header.Get("Content-Encoding") == "gzip" {

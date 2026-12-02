@@ -45,3 +45,21 @@ func TestSessionVerifiesTLS(t *testing.T) {
 	require.ErrorContains(t, err, "certificate")
 	require.Zero(t, requests.Load(), "the engine key went to an untrusted server")
 }
+
+func TestSessionDoClosesBodyOnUnexpectedStatus(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("server error"))
+	}))
+	defer ts.Close()
+	engines := []string{"shodan"}
+	session, err := NewSession(&Keys{}, 0, 5, 0, engines, time.Second, "")
+	require.Nil(t, err)
+	req, err := retryablehttp.NewRequest(http.MethodGet, ts.URL, nil)
+	require.Nil(t, err)
+	resp, err := session.Do(req, engines[0])
+	require.ErrorContains(t, err, "unexpected status code 500")
+	require.NotNil(t, resp)
+	_, readErr := resp.Body.Read(make([]byte, 1))
+	require.ErrorContains(t, readErr, "closed")
+}

@@ -79,7 +79,9 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		}
 
 		shodanResponse := &ShodanResponse{}
-		if err := json.NewDecoder(resp.Body).Decode(shodanResponse); err != nil {
+		decodeErr := json.NewDecoder(resp.Body).Decode(shodanResponse)
+		_ = resp.Body.Close()
+		if err := decodeErr; err != nil {
 			if !sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err}) {
 				return
 			}
