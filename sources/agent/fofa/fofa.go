@@ -14,7 +14,7 @@ import (
 	"github.com/projectdiscovery/uncover/sources"
 )
 
-const (
+var (
 	URL = "https://fofa.info/api/v1/search/all?key=%s&qbase64=%s&fields=%s&page=%d&size=%d&full=%t"
 )
 
@@ -103,6 +103,12 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 	}
 
 	for _, fofaResult := range fofaResponse.Results {
+		if len(fofaResult) < 3 {
+			if !sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: fmt.Errorf("unexpected fofa result row with %d fields, expected 3", len(fofaResult))}) {
+				return fofaResponse
+			}
+			continue
+		}
 		result := sources.Result{Source: agent.Name()}
 		result.IP = fofaResult[0]
 		result.Port, _ = strconv.Atoi(fofaResult[1])
