@@ -3,10 +3,8 @@ package binaryedge
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,41 +13,40 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func eventRows(start, count int) []BinaryedgeEvent {
-	events := make([]BinaryedgeEvent, 0, count)
-	for i := start; i < start+count; i++ {
-		events = append(events, BinaryedgeEvent{
-			Port: 8000 + i,
-			Results: []BinaryedgeResult{{
-				Target: BinaryedgeTarget{IP: "1.2.3.4", Port: 8000 + i, Protocol: "tcp"},
-			}},
-		})
+// eventRows builds events that each hold rowsPerEvent result rows, with
+// ports numbered consecutively from 8000.
+func eventRows(events, rowsPerEvent int) []BinaryedgeEvent {
+	out := make([]BinaryedgeEvent, 0, events)
+	port := 8000
+	for i := 0; i < events; i++ {
+		event := BinaryedgeEvent{Port: port}
+		for j := 0; j < rowsPerEvent; j++ {
+			event.Results = append(event.Results, BinaryedgeResult{
+				Target: BinaryedgeTarget{IP: "1.2.3.4", Port: port, Protocol: "tcp"},
+			})
+			port++
+		}
+		out = append(out, event)
 	}
-	return events
+	return out
 }
 
-// newBinaryedgeServer serves page 1 and page 2 of results; page 3 is empty.
-func newBinaryedgeServer(t *testing.T, page1Rows, page2Rows int) (*httptest.Server, *atomic.Int32) {
+func newBinaryedgeServer(t *testing.T, events, rowsPerEvent int) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
-	var pages atomic.Int32
+	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		pages.Add(1)
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		if page == 0 {
-			page = 1
+		requests.Add(1)
+		// the host endpoint is not paged
+		if r.URL.RawQuery != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
 		}
-		resp := BinaryedgeResponse{Total: page1Rows + page2Rows, Query: "1.2.3.4"}
-		switch page {
-		case 1:
-			resp.Events = eventRows(0, page1Rows)
-		case 2:
-			resp.Events = eventRows(page1Rows, page2Rows)
-		}
+		resp := BinaryedgeResponse{Total: events, Query: "1.2.3.4", Events: eventRows(events, rowsPerEvent)}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(resp)
 	}))
 	t.Cleanup(server.Close)
-	return server, &pages
+	return server, &requests
 }
 
 func newTestSession(t *testing.T, server *httptest.Server) *sources.Session {
@@ -77,21 +74,59 @@ func collect(t *testing.T, session *sources.Session, limit int) []sources.Result
 	return results
 }
 
-// The endpoint is paginated; everything past page 1 must not be lost.
-func TestQueryFetchesAllPages(t *testing.T) {
-	server, pages := newBinaryedgeServer(t, 3, 2)
-	session := newTestSession(t, server)
-
-	results := collect(t, session, 100)
-	require.Len(t, results, 5, "expected rows from both pages")
-	require.GreaterOrEqual(t, pages.Load(), int32(2), "page 2 was never requested")
+func ports(results []sources.Result) []int {
+	out := make([]int, 0, len(results))
+	for _, r := range results {
+		out = append(out, r.Port)
+	}
+	return out
 }
 
-// The limit caps the emitted rows even mid-page.
+// Without a limit every row of every event is emitted from a single request.
+func TestQueryEmitsAllRows(t *testing.T) {
+	server, requests := newBinaryedgeServer(t, 2, 3)
+	session := newTestSession(t, server)
+
+	results := collect(t, session, 0)
+	require.Equal(t, []int{8000, 8001, 8002, 8003, 8004, 8005}, ports(results))
+	require.Equal(t, int32(1), requests.Load())
+}
+
+// The limit caps emitted rows, not events, even mid-event.
 func TestQueryEnforcesLimit(t *testing.T) {
-	server, _ := newBinaryedgeServer(t, 4, 4)
+	server, _ := newBinaryedgeServer(t, 3, 2)
 	session := newTestSession(t, server)
 
 	results := collect(t, session, 3)
-	require.Len(t, results, 3, "limit must cap emitted rows, got "+fmt.Sprint(len(results)))
+	require.Equal(t, []int{8000, 8001, 8002}, ports(results))
+}
+
+// A limit equal to the number of rows stops after one request.
+func TestQueryLimitEqualsRows(t *testing.T) {
+	server, requests := newBinaryedgeServer(t, 2, 2)
+	session := newTestSession(t, server)
+
+	results := collect(t, session, 4)
+	require.Equal(t, []int{8000, 8001, 8002, 8003}, ports(results))
+	require.Equal(t, int32(1), requests.Load())
+}
+
+// A non-200 response is reported as a single error result.
+func TestQueryReportsStatusError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"forbidden"}`))
+	}))
+	t.Cleanup(server.Close)
+	session := newTestSession(t, server)
+
+	agent := &Agent{}
+	ch, err := agent.Query(context.Background(), session, &sources.Query{Query: "1.2.3.4"})
+	require.NoError(t, err)
+	var results []sources.Result
+	for res := range ch {
+		results = append(results, res)
+	}
+	require.Len(t, results, 1)
+	require.Error(t, results[0].Error)
 }
