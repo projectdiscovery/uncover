@@ -71,7 +71,9 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			if result == nil || result.NextPageToken == "" || len(result.Hits) == 0 {
 				break
 			}
-			if query.Limit > 0 && numberOfResults >= query.Limit {
+			// without a limit, stop after the first page instead of paging
+			// through the whole result set.
+			if query.Limit <= 0 || numberOfResults >= query.Limit {
 				break
 			}
 			nextCursor = result.NextPageToken

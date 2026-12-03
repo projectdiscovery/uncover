@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,6 +70,39 @@ func TestQueryLimitCountsEmittedResults(t *testing.T) {
 		results = append(results, res)
 	}
 	require.Len(t, results, 4, "limit must cap emitted results, not hits")
+}
+
+// With no limit set the agent returns one full page and stops, rather than
+// following the cursor through the whole result set.
+func TestQueryWithoutLimitFetchesOnePage(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"result": map[string]interface{}{
+				"hits": []map[string]interface{}{
+					webpropertyHit(endpoint("1.1.1.1", "a.example.com", 443), endpoint("2.2.2.2", "a.example.com", 443)),
+				},
+				"total_hits":      100,
+				"next_page_token": "next",
+			},
+		})
+	}))
+	t.Cleanup(server.Close)
+	session := newTestSession(t, server)
+
+	agent := &Agent{}
+	ch, err := agent.Query(context.Background(), session, &sources.Query{Query: "web", Limit: 0})
+	require.NoError(t, err)
+
+	var results []sources.Result
+	for res := range ch {
+		require.NoError(t, res.Error)
+		results = append(results, res)
+	}
+	require.Len(t, results, 2, "limit 0 must still return the full first page")
+	require.Equal(t, int32(1), requests.Load(), "limit 0 must not page past the first page")
 }
 
 // A query can match assets that are not web properties; a host hit has no
