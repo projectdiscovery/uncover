@@ -10,10 +10,12 @@ import (
 )
 
 const (
-	baseURL      = "https://api.hunter.how/"
 	baseEndpoint = "search"
 	Size         = 100
 )
+
+// baseURL is a var so tests can point the agent at a local server
+var baseURL = "https://api.hunter.how/"
 
 type Agent struct{}
 
@@ -44,11 +46,12 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				Page:     pageQuery,
 			}
 
-			if numberOfResults > query.Limit {
+			// stop once the limit is reached; the old check ran one page late
+			if query.Limit > 0 && numberOfResults >= query.Limit {
 				break
 			}
 
-			hunterhowResponse := agent.query(ctx, hunterhowRequest.buildURL(session.Keys.HunterHowToken), session, results)
+			hunterhowResponse := agent.query(ctx, hunterhowRequest.buildURL(session.Keys.HunterHowToken), session, results, query.Limit-numberOfResults)
 			if hunterhowResponse == nil {
 				break
 			}
@@ -65,7 +68,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	return results, nil
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, results chan sources.Result) []string {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, results chan sources.Result, remaining int) []string {
 	resp, err := agent.queryURL(ctx, session, URL)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -85,6 +88,10 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 
 	var lines []string
 	for _, data := range apiResponse.Data.List {
+		// emit at most the rows still wanted from the last page
+		if remaining > 0 && len(lines) >= remaining {
+			break
+		}
 		result := sources.Result{Source: agent.Name()}
 		result.Host = data.Domain
 		result.IP = data.IP

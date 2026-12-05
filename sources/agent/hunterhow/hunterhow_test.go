@@ -1,0 +1,45 @@
+package hunterhow
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/projectdiscovery/uncover/sources"
+	"github.com/stretchr/testify/require"
+)
+
+func TestQueryStopsAtLimit(t *testing.T) {
+	var pages int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&pages, 1)
+		var rows []string
+		for i := 0; i < 5; i++ {
+			rows = append(rows, fmt.Sprintf(`{"domain":"h%d.example.com","ip":"1.1.1.%d","port":80}`, i, i))
+		}
+		_, _ = fmt.Fprintf(w, `{"code":200,"message":"ok","data":{"list":[%s]}}`, strings.Join(rows, ","))
+	}))
+	t.Cleanup(ts.Close)
+	orig := baseURL
+	baseURL = ts.URL + "/"
+	t.Cleanup(func() { baseURL = orig })
+
+	session, err := sources.NewSession(&sources.Keys{HunterHowToken: "k"}, 0, 5, 0, []string{"hunterhow"}, time.Second, "")
+	require.NoError(t, err)
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: "x", Limit: 7})
+	require.NoError(t, err)
+	n := 0
+	for r := range ch {
+		if r.Error == nil {
+			n++
+		}
+	}
+	// 5 from the first page, 2 from the second, and no third request
+	require.Equal(t, 7, n)
+	require.EqualValues(t, 2, atomic.LoadInt32(&pages))
+}
