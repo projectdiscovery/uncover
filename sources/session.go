@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -126,7 +127,11 @@ func (s *Session) Do(request *retryablehttp.Request, source string) (*http.Respo
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return resp, fmt.Errorf("unexpected status code %d received from %s", resp.StatusCode, redactedRequestURL(request))
+		// no caller reads the body of a failed response and none closed it,
+		// so every error status leaked the connection
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("unexpected status code %d received from %s", resp.StatusCode, redactedRequestURL(request))
 	}
 	return resp, nil
 }

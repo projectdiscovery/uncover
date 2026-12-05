@@ -79,7 +79,11 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		}
 
 		shodanResponse := &ShodanResponse{}
-		if err := json.NewDecoder(resp.Body).Decode(shodanResponse); err != nil {
+		// one response per address: close it here, a deferred close would hold
+		// every connection open until the whole range is done
+		decodeErr := json.NewDecoder(resp.Body).Decode(shodanResponse)
+		_ = resp.Body.Close()
+		if err := decodeErr; err != nil {
 			if !sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err}) {
 				return
 			}
