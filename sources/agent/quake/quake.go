@@ -73,6 +73,7 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
 		return nil
 	}
+	defer func() { _ = resp.Body.Close() }()
 
 	quakeResponse := &Response{}
 	respdata, err := io.ReadAll(resp.Body)

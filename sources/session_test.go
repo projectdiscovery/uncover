@@ -1,8 +1,11 @@
 package sources
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,4 +53,48 @@ func TestSessionErrorRedactsCredentialParams(t *testing.T) {
 	require.NotContains(t, err.Error(), "ANOTHER-SECRET", "api key leaked into error output")
 	require.Contains(t, err.Error(), "visible-term", "non-credential query params should stay for debugging")
 	require.Contains(t, err.Error(), "401")
+}
+
+type trackedBody struct {
+	io.Reader
+	closed *int32
+}
+
+func (b trackedBody) Close() error {
+	atomic.AddInt32(b.closed, 1)
+	return nil
+}
+
+type trackingTransport struct {
+	status int
+	opened int32
+	closed int32
+}
+
+func (t *trackingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	atomic.AddInt32(&t.opened, 1)
+	return &http.Response{
+		StatusCode: t.status,
+		Status:     http.StatusText(t.status),
+		Header:     http.Header{},
+		Body:       trackedBody{Reader: strings.NewReader(`{"error":"nope"}`), closed: &t.closed},
+		Request:    r,
+	}, nil
+}
+
+// An error status used to hand the response back with its body open, and no
+// caller closed it, so each failed request leaked its connection.
+func TestSessionDoClosesBodyOnErrorStatus(t *testing.T) {
+	session, err := NewSession(&Keys{}, 0, 5, 0, []string{"shodan"}, time.Second, "")
+	require.NoError(t, err)
+	tr := &trackingTransport{status: http.StatusForbidden}
+	session.Client.HTTPClient.Transport = tr
+
+	req, err := retryablehttp.NewRequest(http.MethodGet, "http://example.invalid/", nil)
+	require.NoError(t, err)
+	resp, err := session.Do(req, "shodan")
+	require.Error(t, err)
+	require.Nil(t, resp)
+	require.EqualValues(t, 1, atomic.LoadInt32(&tr.opened))
+	require.EqualValues(t, 1, atomic.LoadInt32(&tr.closed))
 }
