@@ -75,7 +75,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				PageSize: 100,
 			}
 
-			zoomeyeResponse := agent.query(ctx, apiURL, session, zoomeyeRequest, results)
+			zoomeyeResponse := agent.query(ctx, apiURL, session, zoomeyeRequest, results, query.Limit-numberOfResults)
 			if zoomeyeResponse == nil {
 				break
 			}
@@ -117,7 +117,7 @@ func (agent *Agent) queryURL(ctx context.Context, session *sources.Session, URL 
 	return session.Do(request, agent.Name())
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, zoomeyeRequest *ZoomEyeRequest, results chan sources.Result) *ZoomEyeResponse {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, zoomeyeRequest *ZoomEyeRequest, results chan sources.Result, remaining int) *ZoomEyeResponse {
 	resp, err := agent.queryURL(ctx, session, URL, zoomeyeRequest)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -133,7 +133,13 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		return nil
 	}
 
+	emitted := 0
 	for _, result := range zoomeyeResponse.Results {
+		// emit at most the rows still wanted from the last page
+		if remaining > 0 && emitted >= remaining {
+			break
+		}
+		emitted++
 		sourceResult := sources.Result{Source: agent.Name()}
 
 		sourceResult.IP = result.IP

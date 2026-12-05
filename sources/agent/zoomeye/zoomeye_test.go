@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -153,4 +154,27 @@ func TestZoomEyeBalanceWithCustomHost(t *testing.T) {
 	require.Equal(t, int64(99999), balance.Remaining)
 	require.Equal(t, "china-enterprise", balance.Details["Plan"])
 	require.Equal(t, "888", balance.Details["ZoomEye Points"])
+}
+
+func TestQueryHonorsLimitWithinPage(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var rows []string
+		for i := 0; i < 20; i++ {
+			rows = append(rows, fmt.Sprintf(`{"ip":"1.1.1.%d","port":80,"hostname":"h%d"}`, i, i))
+		}
+		_, _ = fmt.Fprintf(w, `{"total":1000,"data":[%s]}`, strings.Join(rows, ","))
+	}))
+	t.Cleanup(ts.Close)
+
+	session, err := sources.NewSession(&sources.Keys{ZoomEyeToken: "k", ZoomEyeHost: ts.URL}, 0, 5, 0, []string{"zoomeye"}, time.Second, "")
+	require.NoError(t, err)
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: "x", Limit: 7})
+	require.NoError(t, err)
+	n := 0
+	for r := range ch {
+		if r.Error == nil {
+			n++
+		}
+	}
+	require.Equal(t, 7, n)
 }
