@@ -12,10 +12,10 @@ import (
 	"github.com/projectdiscovery/uncover/sources"
 )
 
-const (
-	baseURL      = "https://publicwww.com/"
-	baseEndpoint = "websites/"
-)
+const baseEndpoint = "websites/"
+
+// baseURL is a var so tests can point the agent at a local server
+var baseURL = "https://publicwww.com/"
 
 type Agent struct{}
 
@@ -33,37 +33,22 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	go func() {
 		defer close(results)
 
-		numberOfResults := 0
-
-		for {
-			if ctx.Err() != nil {
-				return
-			}
-			publicwwwRequest := &Request{
-				Query: query.Query,
-			}
-
-			if numberOfResults > query.Limit {
-				break
-			}
-
-			publicwwwResponse := agent.query(ctx, publicwwwRequest.buildURL(session.Keys.PublicwwwToken), session, results)
-			if publicwwwResponse == nil {
-				break
-			}
-
-			if len(publicwwwResponse) == 0 {
-				break
-			}
-
-			numberOfResults += len(publicwwwResponse)
+		if ctx.Err() != nil {
+			return
 		}
+		publicwwwRequest := &Request{
+			Query: query.Query,
+		}
+
+		// the export endpoint has no paging here: asking again returns the same
+		// rows, which used to be emitted again until the count passed the limit
+		agent.query(ctx, publicwwwRequest.buildURL(session.Keys.PublicwwwToken), session, results, query.Limit)
 	}()
 
 	return results, nil
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, results chan sources.Result) []string {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, results chan sources.Result, limit int) []string {
 	resp, err := agent.queryURL(ctx, session, URL)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -82,6 +67,9 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 
 	var lines []string
 	for {
+		if limit > 0 && len(lines) >= limit {
+			return lines
+		}
 		record, err := reader.Read()
 		if err != nil {
 			if err == io.EOF {

@@ -53,7 +53,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				Page:   page,
 				Full:   Full,
 			}
-			fofaResponse := agent.query(ctx, URL, session, fofaRequest, results)
+			fofaResponse := agent.query(ctx, URL, session, fofaRequest, results, query.Limit-numberOfResults)
 			if fofaResponse == nil {
 				break
 			}
@@ -80,7 +80,7 @@ func (agent *Agent) queryURL(ctx context.Context, session *sources.Session, URL 
 	return session.Do(request, agent.Name())
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, fofaRequest *FofaRequest, results chan sources.Result) *FofaResponse {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, fofaRequest *FofaRequest, results chan sources.Result, remaining int) *FofaResponse {
 	resp, err := agent.queryURL(ctx, session, URL, fofaRequest)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -102,13 +102,19 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		return nil
 	}
 
+	emitted := 0
 	for _, fofaResult := range fofaResponse.Results {
+		// emit at most the rows still wanted from the last page
+		if remaining > 0 && emitted >= remaining {
+			break
+		}
 		if len(fofaResult) < 3 {
 			if !sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: fmt.Errorf("unexpected fofa result row with %d fields, expected 3", len(fofaResult))}) {
 				return fofaResponse
 			}
 			continue
 		}
+		emitted++
 		result := sources.Result{Source: agent.Name()}
 		result.IP = fofaResult[0]
 		result.Port, _ = strconv.Atoi(fofaResult[1])
