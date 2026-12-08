@@ -42,7 +42,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				Page:  currentPage,
 			}
 
-			shodanResponse := agent.query(ctx, URL, session, shodanRequest, results)
+			shodanResponse := agent.query(ctx, URL, session, shodanRequest, results, query.Limit-numberOfResults)
 			if shodanResponse == nil {
 				break
 			}
@@ -70,7 +70,7 @@ func (agent *Agent) queryURL(ctx context.Context, session *sources.Session, URL 
 	return session.Do(request, agent.Name())
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, shodanRequest *ShodanRequest, results chan sources.Result) *ShodanResponse {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, shodanRequest *ShodanRequest, results chan sources.Result, remaining int) *ShodanResponse {
 	resp, err := agent.queryURL(ctx, session, URL, shodanRequest)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -84,7 +84,12 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		return nil
 	}
 
-	for _, shodanResult := range shodanResponse.Results {
+	// emit at most the rows still wanted from the last page
+	matches := shodanResponse.Results
+	if remaining > 0 && len(matches) > remaining {
+		matches = matches[:remaining]
+	}
+	for _, shodanResult := range matches {
 		result := sources.Result{Source: agent.Name()}
 		if port, ok := shodanResult["port"]; ok {
 			result.Port = int(port.(float64))

@@ -51,3 +51,19 @@ func TestQueryStopsAtLimit(t *testing.T) {
 	require.Equal(t, 100, count)
 	require.EqualValues(t, 5, transport.requests.Load())
 }
+
+func TestQueryHonorsLimitWithinPage(t *testing.T) {
+	session, err := sources.NewSession(&sources.Keys{NetlasToken: "key"}, 0, 5, 0, []string{"netlas"}, time.Second, "")
+	require.NoError(t, err)
+	session.Client.HTTPClient.Transport = &pagesTransport{perPage: 20}
+
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: "port:80", Limit: 7})
+	require.NoError(t, err)
+
+	count := 0
+	for result := range ch {
+		require.NoError(t, result.Error)
+		count++
+	}
+	require.Equal(t, 7, count)
+}

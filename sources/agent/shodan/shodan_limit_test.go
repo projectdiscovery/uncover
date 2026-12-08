@@ -70,3 +70,19 @@ func TestQueryStopsAtTotal(t *testing.T) {
 	require.Equal(t, 100, count)
 	require.EqualValues(t, 1, transport.requests.Load())
 }
+
+func TestQueryHonorsLimitWithinPage(t *testing.T) {
+	session, err := sources.NewSession(&sources.Keys{Shodan: "key"}, 0, 5, 0, []string{"shodan"}, time.Second, "")
+	require.NoError(t, err)
+	session.Client.HTTPClient.Transport = &pagesTransport{perPage: 100, total: 1000}
+
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: "port:80", Limit: 7})
+	require.NoError(t, err)
+
+	count := 0
+	for result := range ch {
+		require.NoError(t, result.Error)
+		count++
+	}
+	require.Equal(t, 7, count)
+}
