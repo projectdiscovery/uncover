@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/projectdiscovery/gologger"
 	"github.com/projectdiscovery/uncover"
@@ -35,10 +36,21 @@ func NewRunner(options *Options) (*Runner, error) {
 	}
 
 	opts := uncover.Options{
-		Agents:  engineList,
-		Queries: options.Query,
-		Limit:   options.Limit,
-		Proxy:   options.Proxy,
+		Agents:   engineList,
+		Queries:  options.Query,
+		Limit:    options.Limit,
+		MaxRetry: options.Retries,
+		Timeout:  options.Timeout,
+		Proxy:    options.Proxy,
+	}
+	// left unset, uncover.New applies its own default rate limit
+	switch {
+	case options.RateLimitMinute > 0:
+		opts.RateLimit = uint(options.RateLimitMinute)
+		opts.RateLimitUnit = time.Minute
+	case options.RateLimit > 0:
+		opts.RateLimit = uint(options.RateLimit)
+		opts.RateLimitUnit = time.Second
 	}
 	service, err := uncover.New(&opts)
 	if err != nil {
