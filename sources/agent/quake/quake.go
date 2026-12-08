@@ -52,11 +52,11 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				break
 			}
 
-			if numberOfResults > query.Limit || len(quakeResponse.Data) == 0 {
+			numberOfResults += len(quakeResponse.Data)
+
+			if numberOfResults >= query.Limit || len(quakeResponse.Data) == 0 {
 				break
 			}
-
-			numberOfResults += len(quakeResponse.Data)
 
 			if quakeResponse.Meta.Pagination.Count > 0 && numberOfResults >= quakeResponse.Meta.Pagination.Total {
 				break

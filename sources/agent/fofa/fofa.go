@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/projectdiscovery/gologger"
 	"github.com/projectdiscovery/uncover/sources"
@@ -60,7 +62,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			numberOfResults += len(fofaResponse.Results)
 			page++
 			size := fofaResponse.Size
-			if size == 0 || numberOfResults >= query.Limit || len(fofaResponse.Results) == 0 || numberOfResults > size {
+			if size == 0 || numberOfResults >= query.Limit || len(fofaResponse.Results) == 0 || numberOfResults >= size {
 				break
 			}
 		}
@@ -70,7 +72,10 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 }
 
 func (agent *Agent) queryURL(ctx context.Context, session *sources.Session, URL string, fofaRequest *FofaRequest) (*http.Response, error) {
-	base64Query := base64.StdEncoding.EncodeToString([]byte(fofaRequest.Query))
+	// url-escape the standard base64 encoded query: its alphabet contains
+	// '+' (and '/' for non-ASCII input), which a server decodes as a space
+	// when it appears unescaped in a query string
+	base64Query := url.QueryEscape(base64.StdEncoding.EncodeToString([]byte(fofaRequest.Query)))
 	fofaURL := fmt.Sprintf(URL, session.Keys.FofaKey, base64Query, Fields, fofaRequest.Page, fofaRequest.Size, fofaRequest.Full)
 	request, err := sources.NewHTTPRequest(ctx, http.MethodGet, fofaURL, nil)
 	if err != nil {
@@ -102,7 +107,12 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		return nil
 	}
 
+	fieldCount := len(strings.Split(fofaRequest.Fields, ","))
 	for _, fofaResult := range fofaResponse.Results {
+		// skip rows with fewer fields than requested instead of panicking
+		if len(fofaResult) < fieldCount {
+			continue
+		}
 		result := sources.Result{Source: agent.Name()}
 		result.IP = fofaResult[0]
 		result.Port, _ = strconv.Atoi(fofaResult[1])

@@ -33,31 +33,13 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	go func() {
 		defer close(results)
 
-		numberOfResults := 0
-
-		for {
-			if ctx.Err() != nil {
-				return
-			}
-			publicwwwRequest := &Request{
-				Query: query.Query,
-			}
-
-			if numberOfResults > query.Limit {
-				break
-			}
-
-			publicwwwResponse := agent.query(ctx, publicwwwRequest.buildURL(session.Keys.PublicwwwToken), session, results)
-			if publicwwwResponse == nil {
-				break
-			}
-
-			if len(publicwwwResponse) == 0 {
-				break
-			}
-
-			numberOfResults += len(publicwwwResponse)
+		// the export endpoint returns the full result set in a single
+		// response and the request has no pagination parameter, so fetch
+		// it exactly once
+		publicwwwRequest := &Request{
+			Query: query.Query,
 		}
+		_ = agent.query(ctx, publicwwwRequest.buildURL(session.Keys.PublicwwwToken), session, results)
 	}()
 
 	return results, nil

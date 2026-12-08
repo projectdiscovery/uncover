@@ -52,7 +52,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				StartIndex:  pageQuery,
 			}
 
-			if numberOfResults > query.Limit {
+			if numberOfResults >= query.Limit {
 				break
 			}
 
@@ -66,7 +66,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			}
 
 			numberOfResults += len(queryResult)
-			pageQuery += 1
+			pageQuery += size
 		}
 	}()
 

@@ -2,6 +2,7 @@ package hunterhow
 
 import (
 	"encoding/base64"
+	"net/url"
 	"strconv"
 	"time"
 )
@@ -21,7 +22,10 @@ func (r *Request) buildURL(key string) string {
 
 	queryStr := baseURL +
 		baseEndpoint + "?api-key=" + key +
-		"&query=" + base64.StdEncoding.EncodeToString([]byte(r.Query)) +
+		// url-escape the standard base64 encoded query: its alphabet
+		// contains '+' (and '/' for non-ASCII input), which a server
+		// decodes as a space when it appears unescaped in a query string
+		"&query=" + url.QueryEscape(base64.StdEncoding.EncodeToString([]byte(r.Query))) +
 		"&start_time=" + startTimeStr +
 		"&end_time=" + endTimeStr +
 		"&page_size=" + strconv.Itoa(r.PageSize) +
