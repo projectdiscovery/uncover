@@ -43,19 +43,15 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			limit = maxResults
 		}
 
-		size := 10
-		if query.Limit < size {
-			size = query.Limit
-		}
-
 		for {
 			if ctx.Err() != nil {
 				return
 			}
 			googleRequest := &Request{
 				SearchTerms: escapedQuery,
-				Count:       size,
-				StartIndex:  numberOfResults + 1,
+				// ask only for the results still wanted on the last page
+				Count:      min(10, limit-numberOfResults),
+				StartIndex: numberOfResults + 1,
 			}
 
 			if numberOfResults >= limit {
