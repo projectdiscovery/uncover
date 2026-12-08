@@ -47,7 +47,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				IgnoreCache: true,
 				Include:     []string{"ip", "port", "hostname"},
 			}
-			quakeResponse := agent.query(ctx, URL, session, quakeRequest, results)
+			quakeResponse := agent.query(ctx, URL, session, quakeRequest, results, query.Limit-numberOfResults)
 			if quakeResponse == nil {
 				break
 			}
@@ -67,7 +67,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	return results, nil
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, quakeRequest *Request, results chan sources.Result) *Response {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, quakeRequest *Request, results chan sources.Result, remaining int) *Response {
 	resp, err := agent.queryURL(ctx, session, URL, quakeRequest)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -93,7 +93,12 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		return nil
 	}
 
-	for _, quakeResult := range quakeResponse.Data {
+	// emit at most the rows still wanted from the last page
+	rows := quakeResponse.Data
+	if remaining > 0 && len(rows) > remaining {
+		rows = rows[:remaining]
+	}
+	for _, quakeResult := range rows {
 		result := sources.Result{Source: agent.Name()}
 		result.IP = quakeResult.IP
 		result.Port = quakeResult.Port

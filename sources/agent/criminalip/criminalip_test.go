@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -307,4 +308,32 @@ func TestQueryRespectsCancelledContext(t *testing.T) {
 			t.Fatal("channel did not close after cancel")
 		}
 	}
+}
+
+func TestQueryHonorsLimitWithinPage(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rows := make([]string, 10)
+		for i := range rows {
+			rows[i] = fmt.Sprintf(`{"ip_address":"10.0.0.%d","open_port_no":80}`, i)
+		}
+		_, _ = fmt.Fprintf(w, `{"status":200,"data":{"count":100,"result":[%s]}}`, strings.Join(rows, ","))
+	}))
+	t.Cleanup(ts.Close)
+
+	originalURL := URL
+	URL = ts.URL + "/?query=%s&offset=%d"
+	t.Cleanup(func() { URL = originalURL })
+
+	session, err := sources.NewSession(&sources.Keys{CriminalIPToken: "key"}, 0, 5, 0, []string{"criminalip"}, time.Second, "")
+	require.NoError(t, err)
+
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: "port:80", Limit: 13})
+	require.NoError(t, err)
+
+	count := 0
+	for result := range ch {
+		require.NoError(t, result.Error)
+		count++
+	}
+	require.Equal(t, 13, count)
 }

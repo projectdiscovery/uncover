@@ -42,7 +42,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				Start: numberOfResults,
 			}
 
-			netlasResponse := agent.query(ctx, netlasRequest.buildURL(), session, results)
+			netlasResponse := agent.query(ctx, netlasRequest.buildURL(), session, results, query.Limit-numberOfResults)
 			if netlasResponse == nil {
 				break
 			}
@@ -58,7 +58,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	return results, nil
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, results chan sources.Result) *Response {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, results chan sources.Result, remaining int) *Response {
 	resp, err := agent.queryURL(ctx, session, URL)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -72,7 +72,12 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		return nil
 	}
 
-	for _, netlasResult := range netlasResponse.Items {
+	// emit at most the rows still wanted from the last page
+	items := netlasResponse.Items
+	if remaining > 0 && len(items) > remaining {
+		items = items[:remaining]
+	}
+	for _, netlasResult := range items {
 		result := sources.Result{Source: agent.Name()}
 		result.IP = netlasResult.Data.IP
 		result.Port = netlasResult.Data.Port
