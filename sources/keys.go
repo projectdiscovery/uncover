@@ -23,6 +23,7 @@ type Keys struct {
 	Daydaymap            string
 	NerdyDataToken       string
 	SubdomainCenterToken string
+	ModatKey             string
 }
 
 func (keys Keys) Empty() bool {
@@ -47,5 +48,6 @@ func (keys Keys) Empty() bool {
 		keys.GreyNoiseKey == "" &&
 		keys.Daydaymap == "" &&
 		keys.NerdyDataToken == "" &&
-		keys.SubdomainCenterToken == ""
+		keys.SubdomainCenterToken == "" &&
+		keys.ModatKey == ""
 }

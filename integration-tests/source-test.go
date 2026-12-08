@@ -333,3 +333,23 @@ func (h greynoiseTestcases) Execute() error {
 
 	return nil
 }
+
+type modatTestcases struct{}
+
+func (h modatTestcases) Execute() error {
+	token := os.Getenv("MODAT_API_KEY")
+	if token == "" {
+		return errors.New("missing modat api key")
+	}
+
+	modatToken := fmt.Sprintf(`modat: [%s]`, token)
+	_ = os.WriteFile(ConfigFile, []byte(modatToken), 0644)
+	defer func() {
+		_ = os.RemoveAll(ConfigFile)
+	}()
+	results, err := testutils.RunUncoverAndGetResults(debug, "-modat", `http.title~"Jenkins"`)
+	if err != nil {
+		return err
+	}
+	return expectResultsGreaterThanCount(results, 0)
+}

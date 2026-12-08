@@ -40,6 +40,7 @@ type Provider struct {
 	Daydaymap  []string `yaml:"daydaymap"`
 	NerdyData       []string `yaml:"nerdydata"`
 	SubdomainCenter []string `yaml:"subdomaincenter"`
+	Modat           []string `yaml:"modat"`
 }
 
 // NewProvider loads provider keys from default location and env variables
@@ -120,6 +121,9 @@ func (provider *Provider) GetKeys() Keys {
 	if len(provider.Onyphe) > 0 {
 		keys.OnypheKey = provider.Onyphe[rand.Intn(len(provider.Onyphe))]
 	}
+	if len(provider.Modat) > 0 {
+		keys.ModatKey = provider.Modat[rand.Intn(len(provider.Modat))]
+	}
 	if len(provider.Driftnet) > 0 {
 		keys.DriftnetToken = provider.Driftnet[rand.Intn(len(provider.Driftnet))]
 	}
@@ -188,6 +192,7 @@ func (provider *Provider) LoadProviderKeysFromEnv() {
 	provider.GreyNoise = appendIfExists(provider.GreyNoise, "GREYNOISE_API_KEY")
 	provider.NerdyData = appendIfExists(provider.NerdyData, "NERDYDATA_API_KEY")
 	provider.SubdomainCenter = appendIfExists(provider.SubdomainCenter, "SUBDOMAINCENTER_API_KEY")
+	provider.Modat = appendIfExists(provider.Modat, "MODAT_API_KEY")
 }
 
 // HasKeys returns true if at least one agent/source has keys
@@ -212,6 +217,7 @@ func (provider *Provider) HasKeys() bool {
 		len(provider.Daydaymap) > 0,
 		len(provider.NerdyData) > 0,
 		len(provider.SubdomainCenter) > 0,
+		len(provider.Modat) > 0,
 	)
 }
 
