@@ -51,7 +51,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				Page:  currentPage,
 			}
 
-			apiResponse := agent.query(ctx, session, *onypheRequest, results)
+			apiResponse := agent.query(ctx, session, *onypheRequest, results, maxResults-totalResults)
 			if apiResponse == nil {
 				break
 			}
@@ -69,7 +69,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	return results, nil
 }
 
-func (agent *Agent) query(ctx context.Context, session *sources.Session, onypheRequest OnypheRequest, results chan sources.Result) *OnypheResponse {
+func (agent *Agent) query(ctx context.Context, session *sources.Session, onypheRequest OnypheRequest, results chan sources.Result, remaining int) *OnypheResponse {
 	resp, err := agent.queryURL(ctx, session, &onypheRequest)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -96,7 +96,12 @@ func (agent *Agent) query(ctx context.Context, session *sources.Session, onypheR
 		return nil
 	}
 
-	for _, result := range apiResponse.Results {
+	// emit at most the rows still wanted from the last page
+	rows := apiResponse.Results
+	if remaining > 0 && len(rows) > remaining {
+		rows = rows[:remaining]
+	}
+	for _, result := range rows {
 		if !sources.SendResult(ctx, results, sources.Result{
 			Source: agent.Name(),
 			IP:     result.IP,
