@@ -60,11 +60,12 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				hasNextCursor = true
 			}
 
-			if !hasNextCursor || numberOfResults > query.Limit || len(censysResponse.ResponseEnvelopeSearchQueryResponse.Result.Hits) == 0 {
+			numberOfResults += len(censysResponse.ResponseEnvelopeSearchQueryResponse.Result.Hits)
+			nextCursor = censysResponse.ResponseEnvelopeSearchQueryResponse.Result.NextPageToken
+
+			if !hasNextCursor || numberOfResults >= query.Limit || len(censysResponse.ResponseEnvelopeSearchQueryResponse.Result.Hits) == 0 {
 				break
 			}
-			nextCursor = censysResponse.ResponseEnvelopeSearchQueryResponse.Result.NextPageToken
-			numberOfResults += len(censysResponse.ResponseEnvelopeSearchQueryResponse.Result.Hits)
 		}
 	}()
 
@@ -90,6 +91,11 @@ func (agent *Agent) query(ctx context.Context, s *censyssdkgo.SDK, censysRequest
 
 	if result := resp.ResponseEnvelopeSearchQueryResponse.Result; result != nil {
 		for _, censysResult := range result.Hits {
+			// a hit can be a host or a certificate, whose webproperty_v1
+			// field is absent: skip those instead of panicking
+			if censysResult.WebpropertyV1 == nil {
+				continue
+			}
 			for _, host := range censysResult.WebpropertyV1.Resource.Endpoints {
 				out := sources.Result{Source: agent.Name()}
 				if host.IP != nil {
