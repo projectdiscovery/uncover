@@ -59,7 +59,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				totalResults = zoomeyeResponse.Total
 			}
 
-			if numberOfResults >= query.Limit || numberOfResults >= totalResults || len(zoomeyeResponse.Results) == 0 {
+			if (query.Limit > 0 && numberOfResults >= query.Limit) || numberOfResults >= totalResults || len(zoomeyeResponse.Results) == 0 {
 				break
 			}
 		}

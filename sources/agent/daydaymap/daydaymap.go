@@ -14,8 +14,11 @@ import (
 )
 
 const (
-	URL     = "https://www.daydaymap.com/api/v1/raymap/search/all"
 	MaxSize = 10000
+)
+
+var (
+	URL = "https://www.daydaymap.com/api/v1/raymap/search/all"
 )
 
 type Agent struct{}
@@ -66,7 +69,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				totalResults = daydaymapResponse.Data.Total
 			}
 
-			if numberOfResults >= query.Limit || numberOfResults >= totalResults || len(daydaymapResponse.Data.List) == 0 {
+			if (query.Limit > 0 && numberOfResults >= query.Limit) || numberOfResults >= totalResults || len(daydaymapResponse.Data.List) == 0 {
 				break
 			}
 

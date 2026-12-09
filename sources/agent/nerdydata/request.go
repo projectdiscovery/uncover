@@ -5,7 +5,7 @@ import (
 	"net/url"
 )
 
-const (
+var (
 	baseURL      = "https://api.nerdydata.com"
 	baseEndpoint = "/search"
 )

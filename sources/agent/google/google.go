@@ -11,9 +11,8 @@ import (
 	"github.com/projectdiscovery/uncover/sources"
 )
 
-const (
-	baseURL = "https://www.googleapis.com/customsearch/v1?key=%s&cx=%s&q=%s&start=%d&num=%d"
-)
+// baseURL is a var so tests can point it at a local server.
+var baseURL = "https://www.googleapis.com/customsearch/v1?key=%s&cx=%s&q=%s&start=%d&num=%d"
 
 type Agent struct{}
 

@@ -63,7 +63,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			fetchedResults += len(fofaResponse.Results)
 			page++
 			size := fofaResponse.Size
-			if size == 0 || emittedResults >= query.Limit || len(fofaResponse.Results) == 0 || fetchedResults >= size {
+			if size == 0 || (query.Limit > 0 && emittedResults >= query.Limit) || len(fofaResponse.Results) == 0 || fetchedResults >= size {
 				break
 			}
 		}
@@ -109,6 +109,10 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 	}
 
 	fieldCount := len(strings.Split(fofaRequest.Fields, ","))
+	// the code below always reads the ip, port and host columns
+	if fieldCount < 3 {
+		fieldCount = 3
+	}
 	emitted := 0
 	for _, fofaResult := range fofaResponse.Results {
 		if limit > 0 && emitted >= limit {

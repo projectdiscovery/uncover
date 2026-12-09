@@ -13,7 +13,7 @@ import (
 
 type Agent struct{}
 
-const (
+var (
 	OdinAPIURL = "https://api.odin.io/v1/hosts/search"
 )
 
@@ -64,7 +64,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			}
 			startCursor = odinResp.Pagination.Last
 
-			if totalFetched >= query.Limit || totalFetched >= odinResp.Pagination.Total {
+			if (query.Limit > 0 && totalFetched >= query.Limit) || totalFetched >= odinResp.Pagination.Total {
 				break
 			}
 		}

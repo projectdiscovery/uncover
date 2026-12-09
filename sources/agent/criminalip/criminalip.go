@@ -60,7 +60,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 
 			currentPage = nextOffset
 
-			if numberOfResults >= query.Limit || criminalipResponse.Data.Count == 0 || len(criminalipResponse.Data.Result) == 0 {
+			if (query.Limit > 0 && numberOfResults >= query.Limit) || criminalipResponse.Data.Count == 0 || len(criminalipResponse.Data.Result) == 0 {
 				break
 			}
 		}

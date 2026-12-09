@@ -44,7 +44,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				Page:     pageQuery,
 			}
 
-			if numberOfResults >= query.Limit {
+			if query.Limit > 0 && numberOfResults >= query.Limit {
 				break
 			}
 

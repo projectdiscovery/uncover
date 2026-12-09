@@ -13,7 +13,7 @@ import (
 	"github.com/projectdiscovery/uncover/sources"
 )
 
-const (
+var (
 	URL = "https://hunter.qianxin.com/openApi/search?api-key=%s&search=%s&page=%d&page_size=%d&is_web=%d&start_time=%s&end_time=%s"
 )
 
@@ -67,7 +67,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			numberOfResults += len(hunterResponse.Data.Arr)
 			page++
 
-			if numberOfResults >= query.Limit || hunterResponse.Data.Total == 0 || len(hunterResponse.Data.Arr) == 0 {
+			if (query.Limit > 0 && numberOfResults >= query.Limit) || hunterResponse.Data.Total == 0 || len(hunterResponse.Data.Arr) == 0 {
 				break
 			}
 
