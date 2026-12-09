@@ -42,7 +42,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				Start: numberOfResults,
 			}
 
-			netlasResponse := agent.query(ctx, netlasRequest.buildURL(), session, results)
+			netlasResponse := agent.query(ctx, netlasRequest.buildURL(), session, results, query.Limit-numberOfResults)
 			if netlasResponse == nil {
 				break
 			}
@@ -58,7 +58,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	return results, nil
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, results chan sources.Result) *Response {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, results chan sources.Result, limit int) *Response {
 	resp, err := agent.queryURL(ctx, session, URL)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -74,7 +74,11 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		return nil
 	}
 
+	emitted := 0
 	for _, netlasResult := range netlasResponse.Items {
+		if limit > 0 && emitted >= limit {
+			break
+		}
 		result := sources.Result{Source: agent.Name()}
 		result.IP = netlasResult.Data.IP
 		result.Port = netlasResult.Data.Port
@@ -84,6 +88,7 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		if !sources.SendResult(ctx, results, result) {
 			return netlasResponse
 		}
+		emitted++
 	}
 
 	return netlasResponse

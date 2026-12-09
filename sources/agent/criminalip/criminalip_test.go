@@ -83,3 +83,37 @@ func TestCriminalIPStopsAtLimit(t *testing.T) {
 	require.Len(t, got, offsetStep, "expected exactly one page of results for limit=10")
 	require.Equal(t, int32(1), atomic.LoadInt32(&requests), "expected exactly one API request for limit=10")
 }
+
+func TestCriminalIPCapsEmissionBelowPageSize(t *testing.T) {
+	var requests int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&requests, 1)
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		rows := ""
+		for i := 0; i < offsetStep; i++ {
+			index := offset + i
+			if index >= 30 {
+				break
+			}
+			if i > 0 {
+				rows += ","
+			}
+			rows += fmt.Sprintf(`{"ip_address":"10.0.0.%d","open_port_no":443,"hostname":"host-%d.example.com"}`, index%254+1, index)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"data":{"result":[%s],"count":%d,"search_keyword":"port:443"},"message":"success","status":200}`, rows, offsetStep)
+	}))
+	defer server.Close()
+
+	agent := &Agent{}
+	results, err := agent.Query(context.Background(), newCriminalIPTestSession(t, server), &sources.Query{Query: "port:443", Limit: 3})
+	require.NoError(t, err)
+
+	var got []sources.Result
+	for result := range results {
+		require.Nil(t, result.Error)
+		got = append(got, result)
+	}
+	require.Len(t, got, 3, "expected emission to stop at the limit even mid-page")
+	require.Equal(t, int32(1), atomic.LoadInt32(&requests))
+}

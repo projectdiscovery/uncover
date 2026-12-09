@@ -45,7 +45,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				Offset: currentPage,
 			}
 
-			criminalipResponse := agent.query(ctx, URL, session, criminalipRequest, results)
+			criminalipResponse := agent.query(ctx, URL, session, criminalipRequest, results, query.Limit-numberOfResults)
 			if criminalipResponse == nil {
 				break
 			}
@@ -80,7 +80,7 @@ func (agent *Agent) queryURL(ctx context.Context, session *sources.Session, URL 
 	return session.Do(request, agent.Name())
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, criminalipRequest *CriminalIPRequest, results chan sources.Result) *CriminalIPResponse {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, criminalipRequest *CriminalIPRequest, results chan sources.Result, limit int) *CriminalIPResponse {
 	resp, err := agent.queryURL(ctx, session, URL, criminalipRequest)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -96,7 +96,11 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		return nil
 	}
 	if criminalipResponse.Status == http.StatusOK && criminalipResponse.Data.Count > 0 {
+		emitted := 0
 		for _, criminalipResult := range criminalipResponse.Data.Result {
+			if limit > 0 && emitted >= limit {
+				break
+			}
 			result := sources.Result{Source: agent.Name()}
 			result.IP = criminalipResult.IP
 			result.Port = criminalipResult.Port
@@ -106,6 +110,7 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 			if !sources.SendResult(ctx, results, result) {
 				return criminalipResponse
 			}
+			emitted++
 		}
 	}
 

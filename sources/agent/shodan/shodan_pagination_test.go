@@ -54,7 +54,10 @@ func shodanServer(t *testing.T, total int, requests *int32) *httptest.Server {
 		atomic.AddInt32(requests, 1)
 		page := 1
 		if value := r.URL.Query().Get("page"); value != "" {
-			fmt.Sscanf(value, "%d", &page)
+			if _, err := fmt.Sscanf(value, "%d", &page); err != nil {
+				http.Error(w, "invalid page", http.StatusBadRequest)
+				return
+			}
 		}
 		const pageSize = 100
 		start := (page - 1) * pageSize

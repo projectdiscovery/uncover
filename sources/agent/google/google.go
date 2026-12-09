@@ -46,9 +46,17 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			if ctx.Err() != nil {
 				return
 			}
+			// bound the final request by the remaining budget; earlier pages
+			// always fetch `size` results, so the 1-based start stays aligned
+			count := size
+			if query.Limit > 0 {
+				if remaining := query.Limit - numberOfResults; remaining < count {
+					count = remaining
+				}
+			}
 			googleRequest := &Request{
 				SearchTerms: escapedQuery,
-				Count:       size,
+				Count:       count,
 				// start is the 1-based index of the first result, not a page number
 				StartIndex: (pageQuery-1)*size + 1,
 			}

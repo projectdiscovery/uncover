@@ -42,7 +42,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	go func() {
 		defer close(results)
 
-		var numberOfResults int
+		var emittedResults, fetchedResults int
 		page := 1
 		for {
 			if ctx.Err() != nil {
@@ -55,14 +55,15 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				Page:   page,
 				Full:   Full,
 			}
-			fofaResponse := agent.query(ctx, URL, session, fofaRequest, results)
+			fofaResponse, emitted := agent.query(ctx, URL, session, fofaRequest, results, query.Limit-emittedResults)
 			if fofaResponse == nil {
 				break
 			}
-			numberOfResults += len(fofaResponse.Results)
+			emittedResults += emitted
+			fetchedResults += len(fofaResponse.Results)
 			page++
 			size := fofaResponse.Size
-			if size == 0 || numberOfResults >= query.Limit || len(fofaResponse.Results) == 0 || numberOfResults >= size {
+			if size == 0 || emittedResults >= query.Limit || len(fofaResponse.Results) == 0 || fetchedResults >= size {
 				break
 			}
 		}
@@ -85,11 +86,11 @@ func (agent *Agent) queryURL(ctx context.Context, session *sources.Session, URL 
 	return session.Do(request, agent.Name())
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, fofaRequest *FofaRequest, results chan sources.Result) *FofaResponse {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, fofaRequest *FofaRequest, results chan sources.Result, limit int) (*FofaResponse, int) {
 	resp, err := agent.queryURL(ctx, session, URL, fofaRequest)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
-		return nil
+		return nil, 0
 	}
 	defer func(Body io.ReadCloser) {
 		if bodyCloseErr := Body.Close(); bodyCloseErr != nil {
@@ -100,15 +101,19 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 	fofaResponse := &FofaResponse{}
 	if err := json.NewDecoder(resp.Body).Decode(fofaResponse); err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
-		return nil
+		return nil, 0
 	}
 	if fofaResponse.Error {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: fmt.Errorf("%s", fofaResponse.ErrMsg)})
-		return nil
+		return nil, 0
 	}
 
 	fieldCount := len(strings.Split(fofaRequest.Fields, ","))
+	emitted := 0
 	for _, fofaResult := range fofaResponse.Results {
+		if limit > 0 && emitted >= limit {
+			break
+		}
 		// skip rows with fewer fields than requested instead of panicking
 		if len(fofaResult) < fieldCount {
 			continue
@@ -120,10 +125,11 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		raw, _ := json.Marshal(fofaResult)
 		result.Raw = raw
 		if !sources.SendResult(ctx, results, result) {
-			return fofaResponse
+			return fofaResponse, emitted
 		}
+		emitted++
 	}
-	return fofaResponse
+	return fofaResponse, emitted
 }
 
 type FofaRequest struct {

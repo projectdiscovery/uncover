@@ -76,7 +76,7 @@ func TestHunterHowStopsAtLimit(t *testing.T) {
 			list += fmt.Sprintf(`{"domain":"host-%d.example.com","ip":"10.0.0.%d","port":443}`, index, index%254+1)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"code":200,"data":{"list":[%s],"total":300},"message":"success"}`, list)
+		_, _ = fmt.Fprintf(w, `{"code":200,"data":{"list":[%s],"total":300},"message":"success"}`, list)
 	}))
 	defer server.Close()
 
@@ -104,16 +104,16 @@ func TestHunterHowBase64QuerySurvivesURLTransport(t *testing.T) {
 		decoded, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil || string(decoded) != query {
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"code":400,"data":{"list":[],"total":0},"message":"corrupted query: got %q"}`, string(decoded))
+			_, _ = fmt.Fprintf(w, `{"code":400,"data":{"list":[],"total":0},"message":"corrupted query: got %q"}`, string(decoded))
 			return
 		}
 		if r.URL.Query().Get("page") != "1" {
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{"code":200,"data":{"list":[],"total":1},"message":"success"}`)
+			_, _ = fmt.Fprint(w, `{"code":200,"data":{"list":[],"total":1},"message":"success"}`)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"code":200,"data":{"list":[{"domain":"ok.example.com","ip":"1.2.3.4","port":443}],"total":1},"message":"success"}`)
+		_, _ = fmt.Fprint(w, `{"code":200,"data":{"list":[{"domain":"ok.example.com","ip":"1.2.3.4","port":443}],"total":1},"message":"success"}`)
 	}))
 	defer server.Close()
 

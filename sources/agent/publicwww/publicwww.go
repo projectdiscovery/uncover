@@ -41,13 +41,13 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 		publicwwwRequest := &Request{
 			Query: query.Query,
 		}
-		agent.query(ctx, publicwwwRequest.buildURL(session.Keys.PublicwwwToken), session, results)
+		agent.query(ctx, publicwwwRequest.buildURL(session.Keys.PublicwwwToken), session, results, query.Limit)
 	}()
 
 	return results, nil
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, results chan sources.Result) []string {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, results chan sources.Result, limit int) []string {
 	resp, err := agent.queryURL(ctx, session, URL)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -68,6 +68,9 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 
 	var lines []string
 	for {
+		if limit > 0 && len(lines) >= limit {
+			break
+		}
 		record, err := reader.Read()
 		if err != nil {
 			if err == io.EOF {

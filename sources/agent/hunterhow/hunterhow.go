@@ -48,7 +48,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				break
 			}
 
-			hunterhowResponse := agent.query(ctx, hunterhowRequest.buildURL(session.Keys.HunterHowToken), session, results)
+			hunterhowResponse := agent.query(ctx, hunterhowRequest.buildURL(session.Keys.HunterHowToken), session, results, query.Limit-numberOfResults)
 			if hunterhowResponse == nil {
 				break
 			}
@@ -65,7 +65,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	return results, nil
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, results chan sources.Result) []string {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, results chan sources.Result, limit int) []string {
 	resp, err := agent.queryURL(ctx, session, URL)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -88,6 +88,9 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 
 	var lines []string
 	for _, data := range apiResponse.Data.List {
+		if limit > 0 && len(lines) >= limit {
+			break
+		}
 		result := sources.Result{Source: agent.Name()}
 		result.Host = data.Domain
 		result.IP = data.IP

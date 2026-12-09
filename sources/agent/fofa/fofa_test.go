@@ -72,12 +72,12 @@ func TestFofaBase64QuerySurvivesURLTransport(t *testing.T) {
 		decoded, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprintf(w, `{"error":true,"errmsg":"invalid qbase64: %v"}`, err)
+			_, _ = fmt.Fprintf(w, `{"error":true,"errmsg":"invalid qbase64: %v"}`, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		// echo the decoded query back in a valid row field for the assertion
-		fmt.Fprintf(w, `{"error":false,"errmsg":"","mode":"list","page":1,"query":%q,"results":[["1.2.3.4","443",%q]],"size":1}`, query, string(decoded))
+		_, _ = fmt.Fprintf(w, `{"error":false,"errmsg":"","mode":"list","page":1,"query":%q,"results":[["1.2.3.4","443",%q]],"size":1}`, query, string(decoded))
 	}))
 	defer server.Close()
 
@@ -95,7 +95,7 @@ func TestFofaBase64QuerySurvivesURLTransport(t *testing.T) {
 func TestFofaSkipsShortRows(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"error":false,"errmsg":"","mode":"list","page":1,"query":"x","results":[["1.1.1.1","80","a.example.com"],["2.2.2.2"],[],["3.3.3.3","443","b.example.com"]],"size":3}`)
+		_, _ = fmt.Fprint(w, `{"error":false,"errmsg":"","mode":"list","page":1,"query":"x","results":[["1.1.1.1","80","a.example.com"],["2.2.2.2"],[],["3.3.3.3","443","b.example.com"]],"size":3}`)
 	}))
 	defer server.Close()
 
@@ -129,7 +129,7 @@ func TestFofaStopsAtReportedTotal(t *testing.T) {
 			}
 			rows += fmt.Sprintf(`["10.0.0.%d","443","host-%d.example.com"]`, index%254+1, index)
 		}
-		fmt.Fprintf(w, `{"error":false,"errmsg":"","mode":"list","page":%d,"query":"x","results":[%s],"size":200}`, page, rows)
+		_, _ = fmt.Fprintf(w, `{"error":false,"errmsg":"","mode":"list","page":%d,"query":"x","results":[%s],"size":200}`, page, rows)
 	}))
 	defer server.Close()
 

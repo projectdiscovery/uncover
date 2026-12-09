@@ -51,19 +51,20 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				PerPage: MaxPerPage,
 				Cursor:  nextCursor,
 			}
-			censysResponse := agent.query(ctx, s, censysRequest, results)
+			censysResponse, emitted := agent.query(ctx, s, censysRequest, results, query.Limit-numberOfResults)
 			if censysResponse == nil {
 				break
 			}
-			hasNextCursor := false
-			if censysResponse.ResponseEnvelopeSearchQueryResponse.Result != nil && censysResponse.ResponseEnvelopeSearchQueryResponse.Result.NextPageToken != "" {
-				hasNextCursor = true
+			result := censysResponse.ResponseEnvelopeSearchQueryResponse.Result
+			if result == nil {
+				// a 200 response can still carry a null result: nothing to page
+				break
 			}
 
-			numberOfResults += len(censysResponse.ResponseEnvelopeSearchQueryResponse.Result.Hits)
-			nextCursor = censysResponse.ResponseEnvelopeSearchQueryResponse.Result.NextPageToken
+			numberOfResults += emitted
+			nextCursor = result.NextPageToken
 
-			if !hasNextCursor || numberOfResults >= query.Limit || len(censysResponse.ResponseEnvelopeSearchQueryResponse.Result.Hits) == 0 {
+			if nextCursor == "" || numberOfResults >= query.Limit || len(result.Hits) == 0 {
 				break
 			}
 		}
@@ -82,13 +83,14 @@ func (agent *Agent) queryURL(ctx context.Context, s *censyssdkgo.SDK, censysRequ
 	})
 }
 
-func (agent *Agent) query(ctx context.Context, s *censyssdkgo.SDK, censysRequest *CensysRequest, results chan sources.Result) *operations.V3GlobaldataSearchQueryResponse {
+func (agent *Agent) query(ctx context.Context, s *censyssdkgo.SDK, censysRequest *CensysRequest, results chan sources.Result, limit int) (*operations.V3GlobaldataSearchQueryResponse, int) {
 	resp, err := agent.queryURL(ctx, s, censysRequest)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
-		return nil
+		return nil, 0
 	}
 
+	emitted := 0
 	if result := resp.ResponseEnvelopeSearchQueryResponse.Result; result != nil {
 		for _, censysResult := range result.Hits {
 			// a hit can be a host or a certificate, whose webproperty_v1
@@ -97,6 +99,9 @@ func (agent *Agent) query(ctx context.Context, s *censyssdkgo.SDK, censysRequest
 				continue
 			}
 			for _, host := range censysResult.WebpropertyV1.Resource.Endpoints {
+				if limit > 0 && emitted >= limit {
+					return resp, emitted
+				}
 				out := sources.Result{Source: agent.Name()}
 				if host.IP != nil {
 					out.IP = *host.IP
@@ -113,13 +118,14 @@ func (agent *Agent) query(ctx context.Context, s *censyssdkgo.SDK, censysRequest
 				raw, _ := json.Marshal(host)
 				out.Raw = raw
 				if !sources.SendResult(ctx, results, out) {
-					return resp
+					return resp, emitted
 				}
+				emitted++
 			}
 		}
 	}
 
-	return resp
+	return resp, emitted
 }
 
 type CensysRequest struct {

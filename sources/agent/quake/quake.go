@@ -47,7 +47,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				IgnoreCache: true,
 				Include:     []string{"ip", "port", "hostname"},
 			}
-			quakeResponse := agent.query(ctx, URL, session, quakeRequest, results)
+			quakeResponse := agent.query(ctx, URL, session, quakeRequest, results, query.Limit-numberOfResults)
 			if quakeResponse == nil {
 				break
 			}
@@ -67,7 +67,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	return results, nil
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, quakeRequest *Request, results chan sources.Result) *Response {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, quakeRequest *Request, results chan sources.Result, limit int) *Response {
 	resp, err := agent.queryURL(ctx, session, URL, quakeRequest)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
@@ -95,7 +95,11 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		return nil
 	}
 
+	emitted := 0
 	for _, quakeResult := range quakeResponse.Data {
+		if limit > 0 && emitted >= limit {
+			break
+		}
 		result := sources.Result{Source: agent.Name()}
 		result.IP = quakeResult.IP
 		result.Port = quakeResult.Port
@@ -105,6 +109,7 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		if !sources.SendResult(ctx, results, result) {
 			return quakeResponse
 		}
+		emitted++
 	}
 
 	return quakeResponse
