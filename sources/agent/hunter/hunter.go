@@ -103,7 +103,15 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
 		return nil
 	}
-	if hunterResponse.Code == http.StatusOK && hunterResponse.Data.Total > 0 {
+	if hunterResponse.Code != http.StatusOK {
+		msg := hunterResponse.Msg
+		if msg == "" {
+			msg = hunterResponse.Message
+		}
+		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: fmt.Errorf("hunter error (code %d): %s", hunterResponse.Code, msg)})
+		return nil
+	}
+	if hunterResponse.Data.Total > 0 {
 		emitted := 0
 		for _, hunterResult := range hunterResponse.Data.Arr {
 			if remaining > 0 && emitted >= remaining {

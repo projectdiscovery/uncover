@@ -3,6 +3,7 @@ package hunter
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -100,4 +101,39 @@ func TestQueryWithoutLimit(t *testing.T) {
 	results := collect(t, session, 0)
 	require.Len(t, results, 200)
 	require.Equal(t, []int{100, 100, 100}, *sizes)
+}
+
+func TestHunterQueryAPIError(t *testing.T) {
+	// Hunter reports an invalid key or an exhausted quota with HTTP 200 and
+	// the failure in the body code.
+	for name, body := range map[string]string{
+		"msg":     `{"code":401,"msg":"invalid token","data":null}`,
+		"message": `{"code":401,"message":"invalid token","data":null}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = fmt.Fprint(w, body)
+			}))
+			defer ts.Close()
+
+			originalURL := URL
+			URL = ts.URL + "?api-key=%s&search=%s&page=%d&page_size=%d&is_web=%d&start_time=%s&end_time=%s"
+			defer func() { URL = originalURL }()
+
+			keys := &sources.Keys{HunterToken: "test-hunter-key"}
+			session, err := sources.NewSession(keys, 1, 5, 0, []string{"hunter"}, time.Second, "")
+			require.NoError(t, err)
+
+			ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: "ip=\"1.1.1.1\"", Limit: 10})
+			require.NoError(t, err)
+
+			var results []sources.Result
+			for result := range ch {
+				results = append(results, result)
+			}
+			require.Len(t, results, 1)
+			require.EqualError(t, results[0].Error, "hunter error (code 401): invalid token")
+			require.Equal(t, "hunter", results[0].Source)
+		})
+	}
 }
