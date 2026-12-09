@@ -85,7 +85,7 @@ func TestQuakeStopsAtLimit(t *testing.T) {
 			count = 0
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"code":0,"message":"Successful","data":[%s],"meta":{"pagination":{"count":%d,"page_index":%d,"page_size":%d,"total":300}}}`, data, count, request.Start/request.Size, request.Size)
+		_, _ = fmt.Fprintf(w, `{"code":0,"message":"Successful","data":[%s],"meta":{"pagination":{"count":%d,"page_index":%d,"page_size":%d,"total":300}}}`, data, count, request.Start/request.Size, request.Size)
 	}))
 	defer server.Close()
 

@@ -78,7 +78,7 @@ func TestNetlasStopsAtLimit(t *testing.T) {
 			items += fmt.Sprintf(`{"data":{"ip":"10.0.0.%d","port":443,"host":"host-%d.example.com"}}`, index%254+1, index)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"items":[%s],"took":1,"timestamp":1700000000}`, items)
+		_, _ = fmt.Fprintf(w, `{"items":[%s],"took":1,"timestamp":1700000000}`, items)
 	}))
 	defer server.Close()
 

@@ -56,7 +56,7 @@ func TestPublicwwwFetchesOnce(t *testing.T) {
 		atomic.AddInt32(&requests, 1)
 		w.Header().Set("Content-Type", "text/plain")
 		for i := 0; i < 50; i++ {
-			fmt.Fprintf(w, "http://site-%d.example.com/\n", i)
+			_, _ = fmt.Fprintf(w, "http://site-%d.example.com/\n", i)
 		}
 	}))
 	defer server.Close()

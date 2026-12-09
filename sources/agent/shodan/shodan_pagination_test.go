@@ -70,7 +70,7 @@ func shodanServer(t *testing.T, total int, requests *int32) *httptest.Server {
 		}
 		matches += "]"
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"matches":%s,"total":%d}`, matches, total)
+		_, _ = fmt.Fprintf(w, `{"matches":%s,"total":%d}`, matches, total)
 	}))
 }
 

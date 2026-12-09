@@ -78,7 +78,7 @@ func googleServer(t *testing.T, indexTotal int, requests *int32, starts *[]int) 
 			items += fmt.Sprintf(`{"link":"http://example.com/result-%d"}`, index)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"items":[%s]}`, items)
+		_, _ = fmt.Fprintf(w, `{"items":[%s]}`, items)
 	}))
 }
 
