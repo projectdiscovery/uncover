@@ -67,7 +67,7 @@ func TestCriminalIPStopsAtLimit(t *testing.T) {
 			rows += fmt.Sprintf(`{"ip_address":"10.0.0.%d","open_port_no":443,"hostname":"host-%d.example.com"}`, index%254+1, index)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"data":{"result":[%s],"count":%d,"search_keyword":"port:443"},"message":"success","status":200}`, rows, offsetStep)
+		_, _ = fmt.Fprintf(w, `{"data":{"result":[%s],"count":%d,"search_keyword":"port:443"},"message":"success","status":200}`, rows, offsetStep)
 	}))
 	defer server.Close()
 

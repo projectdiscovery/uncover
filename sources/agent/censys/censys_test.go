@@ -77,7 +77,7 @@ func censysServer(t *testing.T, total int, requests *int32) *httptest.Server {
 			nextToken = "t2"
 		}
 		if start >= total {
-			fmt.Fprint(w, `{"result":{"hits":[],"next_page_token":"","previous_page_token":"","query_duration_millis":1,"total_hits":300}}`)
+			_, _ = fmt.Fprint(w, `{"result":{"hits":[],"next_page_token":"","previous_page_token":"","query_duration_millis":1,"total_hits":300}}`)
 			return
 		}
 		hits := ""
@@ -91,7 +91,7 @@ func censysServer(t *testing.T, total int, requests *int32) *httptest.Server {
 			nextToken = ""
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"result":{"hits":[%s],"next_page_token":%q,"previous_page_token":"","query_duration_millis":1,"total_hits":%d}}`, hits, nextToken, total)
+		_, _ = fmt.Fprintf(w, `{"result":{"hits":[%s],"next_page_token":%q,"previous_page_token":"","query_duration_millis":1,"total_hits":%d}}`, hits, nextToken, total)
 	}))
 }
 
@@ -119,7 +119,7 @@ func TestCensysStopsAtLimit(t *testing.T) {
 func TestCensysSkipsNonWebpropertyHits(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"result":{"hits":[{"host_v1":{"resource":{"ip":"9.9.9.9"}}},{"webproperty_v1":{"resource":{"endpoints":[{"ip":"1.2.3.4","hostname":"ok.example.com","port":443}]}}},{"certificate_v1":{"resource":{"fingerprint_sha256":"abc"}}}],"next_page_token":"","previous_page_token":"","query_duration_millis":1,"total_hits":3}}`)
+		_, _ = fmt.Fprint(w, `{"result":{"hits":[{"host_v1":{"resource":{"ip":"9.9.9.9"}}},{"webproperty_v1":{"resource":{"endpoints":[{"ip":"1.2.3.4","hostname":"ok.example.com","port":443}]}}},{"certificate_v1":{"resource":{"fingerprint_sha256":"abc"}}}],"next_page_token":"","previous_page_token":"","query_duration_millis":1,"total_hits":3}}`)
 	}))
 	defer server.Close()
 

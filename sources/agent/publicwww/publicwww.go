@@ -67,10 +67,7 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 	reader.Comma = ';'
 
 	var lines []string
-	for {
-		if limit > 0 && len(lines) >= limit {
-			break
-		}
+	for limit <= 0 || len(lines) < limit {
 		record, err := reader.Read()
 		if err != nil {
 			if err == io.EOF {
