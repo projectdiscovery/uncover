@@ -37,6 +37,7 @@ var DefaultRateLimits = map[string]*ratelimit.Options{
 	"nerdydata":       {Key: "nerdydata", MaxCount: 1, Duration: time.Second},
 	"scanmalware":     {Key: "scanmalware", MaxCount: 1, Duration: time.Second},
 	"subdomaincenter": {Key: "subdomaincenter", MaxCount: 1, Duration: time.Second},
+	"modat":           {Key: "modat", MaxCount: 1, Duration: time.Second},
 }
 
 // Session handles session agent sessions

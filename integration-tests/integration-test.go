@@ -34,6 +34,7 @@ var (
 		"onyphe":     onypheTestcases{},
 		"greynoise":  greynoiseTestcases{},
 		"nerdydata":  nerdydataTestcases{},
+		"modat":      modatTestcases{},
 		// feature tests
 		"output": outputTestcases{},
 	}
