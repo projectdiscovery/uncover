@@ -33,13 +33,15 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 	go func() {
 		defer close(results)
 
-		// the export endpoint returns the full result set in a single
-		// response and the request has no pagination parameter, so fetch
-		// it exactly once
+		if ctx.Err() != nil {
+			return
+		}
+		// the export=urls endpoint has no paging and returns the whole list in
+		// one response, repeating the same request only repeated the results
 		publicwwwRequest := &Request{
 			Query: query.Query,
 		}
-		_ = agent.query(ctx, publicwwwRequest.buildURL(session.Keys.PublicwwwToken), session, results)
+		agent.query(ctx, publicwwwRequest.buildURL(session.Keys.PublicwwwToken), session, results)
 	}()
 
 	return results, nil
