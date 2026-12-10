@@ -15,7 +15,8 @@ type responseData struct {
 }
 
 type Response struct {
-	Code int          `json:"code"`
-	Data responseData `json:"data"`
-	Msg  string       `json:"msg"`
+	Code    int          `json:"code"`
+	Data    responseData `json:"data"`
+	Msg     string       `json:"msg"`
+	Message string       `json:"message"`
 }
