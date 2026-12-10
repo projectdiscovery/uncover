@@ -98,7 +98,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			}
 
 			for _, s := range apiResponse.Sites {
-				if numberOfResults >= query.Limit {
+				if sources.LimitReached(query.Limit, numberOfResults) {
 					return
 				}
 				result := sources.Result{Source: agent.Name()}

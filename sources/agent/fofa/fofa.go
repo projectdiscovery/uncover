@@ -60,7 +60,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			numberOfResults += len(fofaResponse.Results)
 			page++
 			size := fofaResponse.Size
-			if size == 0 || numberOfResults >= query.Limit || len(fofaResponse.Results) == 0 || numberOfResults > size {
+			if size == 0 || sources.LimitReached(query.Limit, numberOfResults) || len(fofaResponse.Results) == 0 || numberOfResults > size {
 				break
 			}
 		}

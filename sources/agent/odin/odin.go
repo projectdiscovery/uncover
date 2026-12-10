@@ -70,7 +70,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 
 			// Pagination.Total counts hosts, so the host count ends
 			// pagination; the emitted-result count enforces the limit.
-			if totalEmitted >= query.Limit || totalHosts >= odinResp.Pagination.Total {
+			if sources.LimitReached(query.Limit, totalEmitted) || totalHosts >= odinResp.Pagination.Total {
 				break
 			}
 		}

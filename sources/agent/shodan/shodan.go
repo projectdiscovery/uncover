@@ -51,7 +51,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				totalResults = shodanResponse.Total
 			}
 
-			if numberOfResults >= query.Limit || numberOfResults >= totalResults || len(shodanResponse.Results) == 0 {
+			if sources.LimitReached(query.Limit, numberOfResults) || numberOfResults >= totalResults || len(shodanResponse.Results) == 0 {
 				break
 			}
 		}
