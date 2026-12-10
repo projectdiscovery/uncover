@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"crypto/x509"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -97,4 +98,45 @@ func TestSessionDoClosesBodyOnErrorStatus(t *testing.T) {
 	require.Nil(t, resp)
 	require.EqualValues(t, 1, atomic.LoadInt32(&tr.opened))
 	require.EqualValues(t, 1, atomic.LoadInt32(&tr.closed))
+}
+
+func TestSessionVerifiesServerCertificates(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	session, err := NewSession(&Keys{}, 0, 5, 60, []string{"shodan"}, time.Second, "")
+	require.NoError(t, err)
+
+	request, err := retryablehttp.NewRequest(http.MethodGet, srv.URL, nil)
+	require.NoError(t, err)
+	_, err = session.Do(request, "shodan")
+	require.Error(t, err, "a self-signed certificate must not be accepted")
+	require.Contains(t, strings.ToLower(err.Error()), "certificate")
+}
+
+func TestSessionAcceptsATrustedCertificate(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	session, err := NewSession(&Keys{}, 0, 5, 60, []string{"shodan"}, time.Second, "")
+	require.NoError(t, err)
+
+	// trust exactly the certificate this server presents, so the request only
+	// succeeds when the chain is actually verified
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
+	transport, ok := session.Client.HTTPClient.Transport.(*http.Transport)
+	require.True(t, ok)
+	transport.TLSClientConfig.RootCAs = pool
+
+	request, err := retryablehttp.NewRequest(http.MethodGet, srv.URL, nil)
+	require.NoError(t, err)
+	resp, err := session.Do(request, "shodan")
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	_ = resp.Body.Close()
 }

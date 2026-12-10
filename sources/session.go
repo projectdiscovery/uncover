@@ -54,8 +54,11 @@ func NewSession(keys *Keys, retryMax, timeout, rateLimit int, engines []string, 
 	Transport := &http.Transport{
 		MaxIdleConns:        100,
 		MaxIdleConnsPerHost: 100,
+		// Certificates are verified. A host that cannot present a valid chain
+		// is not a source to send an API key or a query to, and the transport
+		// default is to reject it.
 		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true,
+			MinVersion: tls.VersionTLS12,
 		},
 		ResponseHeaderTimeout: time.Duration(timeout) * time.Second,
 		Proxy: func(req *http.Request) (*url.URL, error) {
