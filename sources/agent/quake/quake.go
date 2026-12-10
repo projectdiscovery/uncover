@@ -54,7 +54,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 
 			numberOfResults += len(quakeResponse.Data)
 
-			if numberOfResults >= query.Limit || len(quakeResponse.Data) == 0 {
+			if sources.LimitReached(query.Limit, numberOfResults) || len(quakeResponse.Data) == 0 {
 				break
 			}
 

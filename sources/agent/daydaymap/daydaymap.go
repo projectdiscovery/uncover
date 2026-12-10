@@ -66,7 +66,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 				totalResults = daydaymapResponse.Data.Total
 			}
 
-			if numberOfResults >= query.Limit || numberOfResults >= totalResults || len(daydaymapResponse.Data.List) == 0 {
+			if sources.LimitReached(query.Limit, numberOfResults) || numberOfResults >= totalResults || len(daydaymapResponse.Data.List) == 0 {
 				break
 			}
 
