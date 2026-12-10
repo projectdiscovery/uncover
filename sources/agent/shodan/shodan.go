@@ -12,9 +12,8 @@ import (
 	"github.com/projectdiscovery/uncover/sources"
 )
 
-const (
-	URL = "https://api.shodan.io/shodan/host/search?key=%s&query=%s&page=%d"
-)
+// URL is a var so a test can point it at a local server.
+var URL = "https://api.shodan.io/shodan/host/search?key=%s&query=%s&page=%d"
 
 type Agent struct{}
 
@@ -90,34 +89,35 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		matches = matches[:remaining]
 	}
 	for _, shodanResult := range matches {
-		result := sources.Result{Source: agent.Name()}
-		if port, ok := shodanResult["port"]; ok {
-			result.Port = int(port.(float64))
-		}
-		if ip, ok := shodanResult["ip_str"]; ok {
-			result.IP = ip.(string)
-		}
-		if hostnames, ok := shodanResult["hostnames"]; ok {
-			if _, ok := hostnames.([]interface{}); ok {
-				for _, hostname := range hostnames.([]interface{}) {
-					result.Host = fmt.Sprint(hostname)
-				}
-			}
-			raw, _ := json.Marshal(shodanResult)
-			result.Raw = raw
-			if !sources.SendResult(ctx, results, result) {
-				return shodanResponse
-			}
-		} else {
-			raw, _ := json.Marshal(shodanResult)
-			result.Raw = raw
-			if !sources.SendResult(ctx, results, result) {
-				return shodanResponse
-			}
+		result := shodanMatchToResult(agent.Name(), shodanResult)
+		if !sources.SendResult(ctx, results, result) {
+			return shodanResponse
 		}
 	}
 
 	return shodanResponse
+}
+
+// shodanMatchToResult converts one match to a result. A field that is missing,
+// null or of an unexpected type is skipped: a match is still worth reporting
+// when its port or address is not a number or a string, and the type assertion
+// used to panic on it.
+func shodanMatchToResult(source string, match map[string]interface{}) sources.Result {
+	result := sources.Result{Source: source}
+	if port, ok := match["port"].(float64); ok {
+		result.Port = int(port)
+	}
+	if ip, ok := match["ip_str"].(string); ok {
+		result.IP = ip
+	}
+	if hostnames, ok := match["hostnames"].([]interface{}); ok {
+		for _, hostname := range hostnames {
+			result.Host = fmt.Sprint(hostname)
+		}
+	}
+	raw, _ := json.Marshal(match)
+	result.Raw = raw
+	return result
 }
 
 type ShodanRequest struct {
