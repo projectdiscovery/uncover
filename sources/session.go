@@ -30,7 +30,6 @@ var DefaultRateLimits = map[string]*ratelimit.Options{
 	"hunterhow":       {Key: "hunterhow", MaxCount: 1, Duration: 3 * time.Second},
 	"google":          {Key: "google", MaxCount: 1, Duration: 3 * time.Second},
 	"odin":            {Key: "odin", MaxCount: 1, Duration: time.Second},
-	"binaryedge":      {Key: "binaryedge", MaxCount: 1, Duration: time.Second},
 	"onyphe":          {Key: "onyphe", MaxCount: 1, Duration: time.Second},
 	"driftnet":        {Key: "driftnet", MaxCount: 5, Duration: time.Second},
 	"greynoise":       {Key: "greynoise", MaxCount: 1, Duration: time.Second},

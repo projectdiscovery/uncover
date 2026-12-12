@@ -16,7 +16,6 @@ type Keys struct {
 	GoogleKey            string
 	GoogleCX             string
 	OdinToken            string
-	BinaryEdgeToken      string
 	OnypheKey            string
 	DriftnetToken        string
 	GreyNoiseKey         string
@@ -42,7 +41,6 @@ func (keys Keys) Empty() bool {
 		keys.GoogleKey == "" &&
 		keys.GoogleCX == "" &&
 		keys.OdinToken == "" &&
-		keys.BinaryEdgeToken == "" &&
 		keys.OnypheKey == "" &&
 		keys.DriftnetToken == "" &&
 		keys.GreyNoiseKey == "" &&
