@@ -33,7 +33,6 @@ type Provider struct {
 	HunterHow  []string `yaml:"hunterhow"`
 	Google     []string `yaml:"google"`
 	Odin       []string `yaml:"odin"`
-	BinaryEdge []string `yaml:"binaryedge"`
 	Onyphe     []string `yaml:"onyphe"`
 	Driftnet   []string `yaml:"driftnet"`
 	GreyNoise  []string `yaml:"greynoise"`
@@ -115,9 +114,6 @@ func (provider *Provider) GetKeys() Keys {
 	if len(provider.Odin) > 0 {
 		keys.OdinToken = provider.Odin[rand.Intn(len(provider.Odin))]
 	}
-	if len(provider.BinaryEdge) > 0 {
-		keys.BinaryEdgeToken = provider.BinaryEdge[rand.Intn(len(provider.BinaryEdge))]
-	}
 	if len(provider.Onyphe) > 0 {
 		keys.OnypheKey = provider.Onyphe[rand.Intn(len(provider.Onyphe))]
 	}
@@ -187,7 +183,6 @@ func (provider *Provider) LoadProviderKeysFromEnv() {
 	provider.Censys = appendIfAllExists(provider.Censys, "CENSYS_API_TOKEN", "CENSYS_ORGANIZATION_ID")
 	provider.Google = appendIfAllExists(provider.Google, "GOOGLE_API_KEY", "GOOGLE_API_CX")
 	provider.Odin = appendIfExists(provider.Odin, "ODIN_API_KEY")
-	provider.BinaryEdge = appendIfExists(provider.BinaryEdge, "BINARYEDGE_API_KEY")
 	provider.Onyphe = appendIfExists(provider.Onyphe, "ONYPHE_API_KEY")
 	provider.GreyNoise = appendIfExists(provider.GreyNoise, "GREYNOISE_API_KEY")
 	provider.NerdyData = appendIfExists(provider.NerdyData, "NERDYDATA_API_KEY")
@@ -210,7 +205,6 @@ func (provider *Provider) HasKeys() bool {
 		len(provider.Google) > 0,
 		len(provider.Publicwww) > 0,
 		len(provider.Odin) > 0,
-		len(provider.BinaryEdge) > 0,
 		len(provider.Onyphe) > 0,
 		len(provider.Driftnet) > 0,
 		len(provider.GreyNoise) > 0,
