@@ -41,6 +41,7 @@ type Provider struct {
 	// SubdomainCenter is optional: without a key the API answers from its
 	// anonymous tier with a capped sample of the result set.
 	SubdomainCenter []string `yaml:"subdomaincenter"`
+	Modat           []string `yaml:"modat"`
 }
 
 // NewProvider loads provider keys from default location and env variables
@@ -141,6 +142,9 @@ func (provider *Provider) GetKeys() Keys {
 	if len(provider.SubdomainCenter) > 0 {
 		keys.SubdomainCenter = provider.SubdomainCenter[rand.Intn(len(provider.SubdomainCenter))]
 	}
+	if len(provider.Modat) > 0 {
+		keys.ModatKey = provider.Modat[rand.Intn(len(provider.Modat))]
+	}
 
 	return keys
 }
@@ -199,6 +203,7 @@ func (provider *Provider) LoadProviderKeysFromEnv() {
 	provider.GreyNoise = appendIfExists(provider.GreyNoise, "GREYNOISE_API_KEY")
 	provider.NerdyData = appendIfExists(provider.NerdyData, "NERDYDATA_API_KEY")
 	provider.SubdomainCenter = appendIfExists(provider.SubdomainCenter, "SUBDOMAINCENTER_API_KEY")
+	provider.Modat = appendIfExists(provider.Modat, "MODAT_API_KEY")
 }
 
 // HasKeys returns true if at least one agent/source has keys
@@ -222,6 +227,7 @@ func (provider *Provider) HasKeys() bool {
 		len(provider.Daydaymap) > 0,
 		len(provider.NerdyData) > 0,
 		len(provider.SubdomainCenter) > 0,
+		len(provider.Modat) > 0,
 	)
 }
 
