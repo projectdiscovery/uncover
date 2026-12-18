@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/projectdiscovery/gologger"
@@ -71,7 +72,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 
 func (agent *Agent) queryURL(ctx context.Context, session *sources.Session, URL string, fofaRequest *FofaRequest) (*http.Response, error) {
 	base64Query := base64.StdEncoding.EncodeToString([]byte(fofaRequest.Query))
-	fofaURL := fmt.Sprintf(URL, session.Keys.FofaKey, base64Query, Fields, fofaRequest.Page, fofaRequest.Size, fofaRequest.Full)
+	fofaURL := fmt.Sprintf(URL, session.Keys.FofaKey, url.QueryEscape(base64Query), Fields, fofaRequest.Page, fofaRequest.Size, fofaRequest.Full)
 	request, err := sources.NewHTTPRequest(ctx, http.MethodGet, fofaURL, nil)
 	if err != nil {
 		return nil, err

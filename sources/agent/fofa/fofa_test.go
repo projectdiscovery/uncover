@@ -2,6 +2,7 @@ package fofa
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -71,4 +72,35 @@ func TestQueryHonorsLimitWithinPage(t *testing.T) {
 		}
 	}
 	require.Equal(t, 7, n)
+}
+
+func TestQueryURLEscapesBase64(t *testing.T) {
+	// Contains bytes whose base64.StdEncoding output includes '+', '/', and '='.
+	rawQuery := `body=">>>" && title=">>?"`
+	expectedB64 := base64.StdEncoding.EncodeToString([]byte(rawQuery))
+	require.Contains(t, expectedB64, "+")
+
+	var gotQBase64 string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQBase64 = r.URL.Query().Get("qbase64")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"error":false,"size":0,"results":[]}`)
+	}))
+	t.Cleanup(ts.Close)
+
+	originalURL := URL
+	URL = ts.URL + "/?key=%s&qbase64=%s&fields=%s&page=%d&size=%d&full=%t"
+	t.Cleanup(func() { URL = originalURL })
+
+	session, err := sources.NewSession(&sources.Keys{FofaEmail: "a@b.c", FofaKey: "k"}, 0, 5, 60, []string{"fofa"}, time.Second, "")
+	require.NoError(t, err)
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: rawQuery, Limit: 1})
+	require.NoError(t, err)
+	for range ch {
+	}
+
+	require.Equal(t, expectedB64, gotQBase64)
+	decoded, err := base64.StdEncoding.DecodeString(gotQBase64)
+	require.NoError(t, err)
+	require.Equal(t, rawQuery, string(decoded))
 }

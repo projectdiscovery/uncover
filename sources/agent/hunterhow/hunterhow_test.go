@@ -2,9 +2,11 @@ package hunterhow
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -77,4 +79,21 @@ func TestQueryWithoutLimitStopsOnEmptyPage(t *testing.T) {
 	}
 	require.Equal(t, 6, n)
 	require.EqualValues(t, 4, atomic.LoadInt32(&pages))
+}
+
+func TestBuildURLQueryEscapesBase64(t *testing.T) {
+	// Contains bytes whose base64.StdEncoding output includes '+', '/', and '='.
+	rawQuery := `body=">>>" && title=">>?"`
+	expectedB64 := base64.StdEncoding.EncodeToString([]byte(rawQuery))
+	require.Contains(t, expectedB64, "+")
+
+	req := &Request{Query: rawQuery, Page: 1, PageSize: 10}
+	parsed, err := url.Parse(req.buildURL("test-key"))
+	require.NoError(t, err)
+
+	gotQuery := parsed.Query().Get("query")
+	require.Equal(t, expectedB64, gotQuery)
+	decoded, err := base64.StdEncoding.DecodeString(gotQuery)
+	require.NoError(t, err)
+	require.Equal(t, rawQuery, string(decoded))
 }
