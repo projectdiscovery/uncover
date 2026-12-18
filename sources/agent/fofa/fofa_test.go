@@ -80,9 +80,9 @@ func TestQueryURLEscapesBase64(t *testing.T) {
 	expectedB64 := base64.StdEncoding.EncodeToString([]byte(rawQuery))
 	require.Contains(t, expectedB64, "+")
 
-	gotQBase64 := make(chan string, 1)
+	var gotQBase64 string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotQBase64 <- r.URL.Query().Get("qbase64")
+		gotQBase64 = r.URL.Query().Get("qbase64")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprint(w, `{"error":false,"size":0,"results":[]}`)
 	}))
@@ -99,9 +99,8 @@ func TestQueryURLEscapesBase64(t *testing.T) {
 	for range ch {
 	}
 
-	got := <-gotQBase64
-	require.Equal(t, expectedB64, got)
-	decoded, err := base64.StdEncoding.DecodeString(got)
+	require.Equal(t, expectedB64, gotQBase64)
+	decoded, err := base64.StdEncoding.DecodeString(gotQBase64)
 	require.NoError(t, err)
 	require.Equal(t, rawQuery, string(decoded))
 }
