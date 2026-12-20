@@ -3,8 +3,10 @@ package sources
 import (
 	"crypto/x509"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -140,3 +142,42 @@ func TestSessionAcceptsATrustedCertificate(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	_ = resp.Body.Close()
 }
+
+// A transport failure, such as a refused connection or a timeout, used to
+// return the client's error as is, and that error prints the request URL with
+// the API key in it.
+func TestSessionTransportErrorRedactsCredentialParams(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := listener.Addr().String()
+	require.NoError(t, listener.Close()) // nothing listens there any more
+
+	session, err := NewSession(&Keys{}, 0, 5, 0, []string{"shodan"}, time.Second, "")
+	require.NoError(t, err)
+
+	request, err := retryablehttp.NewRequest(http.MethodGet,
+		"http://"+addr+"/search?key=SECRET-TOKEN&query=visible-term&api-key=ANOTHER%2FSECRET", nil)
+	require.NoError(t, err)
+
+	_, err = session.Do(request, "shodan")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "SECRET-TOKEN", "api key leaked into error output")
+	require.NotContains(t, err.Error(), "ANOTHER", "api key leaked into error output")
+	require.Contains(t, err.Error(), "visible-term", "non-credential query params should stay for debugging")
+}
+
+func TestRedactedErrorForwardsTimeout(t *testing.T) {
+	request, err := retryablehttp.NewRequest(http.MethodGet, "http://example.com/?key=SECRET", nil)
+	require.NoError(t, err)
+	err = redactRequestError(request, &url.Error{Op: "Get", URL: "http://example.com/?key=SECRET", Err: timeoutErr{}})
+	require.NotContains(t, err.Error(), "SECRET")
+	var timeout interface{ Timeout() bool }
+	require.ErrorAs(t, err, &timeout)
+	require.True(t, timeout.Timeout())
+}
+
+type timeoutErr struct{}
+
+func (timeoutErr) Error() string   { return "i/o timeout" }
+func (timeoutErr) Timeout() bool   { return true }
+func (timeoutErr) Temporary() bool { return true }

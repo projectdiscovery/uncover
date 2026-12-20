@@ -3,6 +3,7 @@ package sources
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -126,7 +127,8 @@ func (s *Session) Do(request *retryablehttp.Request, source string) (*http.Respo
 	request.Close = true
 	resp, err := s.Client.Do(request)
 	if err != nil {
-		return nil, err
+		// a failed request names its URL, API key included
+		return nil, redactRequestError(request, err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		// no caller reads the body of a failed response and none closed it,
@@ -171,4 +173,56 @@ func redactedRequestURL(request *retryablehttp.Request) string {
 	}
 	parsed.RawQuery = query.Encode()
 	return parsed.String()
+}
+
+// redactedError is an error whose message has the request's credential query
+// values masked. Timeout and Temporary are forwarded, but not Unwrap, which
+// would hand out the original message.
+type redactedError struct {
+	msg string
+	err error
+}
+
+func (e *redactedError) Error() string { return e.msg }
+
+func (e *redactedError) Timeout() bool {
+	var t interface{ Timeout() bool }
+	return errors.As(e.err, &t) && t.Timeout()
+}
+
+func (e *redactedError) Temporary() bool {
+	var t interface{ Temporary() bool }
+	return errors.As(e.err, &t) && t.Temporary()
+}
+
+// redactRequestError masks, in err's message, the values of the request's
+// credential-named query parameters, as they appear raw or escaped. A
+// transport error such as a timeout or a refused connection prints the whole
+// request URL.
+func redactRequestError(request *retryablehttp.Request, err error) error {
+	if err == nil || request == nil {
+		return err
+	}
+	parsed, parseErr := url.Parse(request.String())
+	if parseErr != nil {
+		return err
+	}
+	msg := err.Error()
+	for name, values := range parsed.Query() {
+		if _, ok := credentialQueryParams[strings.ToLower(name)]; !ok {
+			continue
+		}
+		for _, value := range values {
+			if value == "" {
+				continue
+			}
+			for _, form := range []string{value, url.QueryEscape(value), url.PathEscape(value)} {
+				msg = strings.ReplaceAll(msg, form, "xxxxx")
+			}
+		}
+	}
+	if msg == err.Error() {
+		return err
+	}
+	return &redactedError{msg: msg, err: err}
 }
