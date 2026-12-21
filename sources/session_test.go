@@ -255,6 +255,34 @@ func TestRedactRequestErrorMasksRedirectTarget(t *testing.T) {
 	require.Contains(t, err.Error(), "q=visible")
 }
 
+// A redirect target can be a prefix-sharing URL, or appear only in the text of
+// a parse error. Both are masked whole.
+func TestRedactRequestErrorMasksRedirectTargetsInText(t *testing.T) {
+	t.Run("target extends the request URL", func(t *testing.T) {
+		request, err := retryablehttp.NewRequest(http.MethodGet, "http://h/start?key=SEC", nil)
+		require.NoError(t, err)
+		target := `http://h/start?key=SEC"RET&q=visible`
+		inner := &url.Error{Op: "Get", URL: target, Err: errors.New("connection refused")}
+		wrapped := fmt.Errorf("%s %s giving up after 1 attempts: %w", request.Method, request.String(), inner)
+		got := redactRequestError(request, wrapped).Error()
+		require.NotContains(t, got, "SEC")
+		require.NotContains(t, got, "RET")
+		require.Contains(t, got, "q=visible")
+	})
+	t.Run("target only in parse error text", func(t *testing.T) {
+		request, err := retryablehttp.NewRequest(http.MethodGet, "http://h/start?q=x", nil)
+		require.NoError(t, err)
+		location := `/bad%zz?key=SEC"RET&q=visible`
+		_, parseErr := url.Parse(location)
+		require.Error(t, parseErr)
+		inner := &url.Error{Op: "Get", URL: request.Request.URL.String(), Err: fmt.Errorf("failed to parse Location header %q: %v", location, parseErr)}
+		got := redactRequestError(request, inner).Error()
+		require.NotContains(t, got, "RET")
+		require.Contains(t, got, "q=visible")
+		require.Contains(t, got, "invalid URL escape")
+	})
+}
+
 func TestRedactedErrorForwardsTimeout(t *testing.T) {
 	err := redactRequestError(nil, &url.Error{Op: "Get", URL: "http://example.com/?key=SECRET", Err: timeoutErr{}})
 	require.NotContains(t, err.Error(), "SECRET")

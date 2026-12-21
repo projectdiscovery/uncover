@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -216,16 +217,7 @@ func redactRequestError(request *retryablehttp.Request, err error) error {
 		return err
 	}
 	msg := err.Error()
-	redacted := msg
-	for _, raw := range append(requestURLForms(request), errorURLForms(err)...) {
-		masked := maskCredentialQuery(raw)
-		if masked == raw {
-			continue
-		}
-		quotedRaw, quotedMasked := strconv.Quote(raw), strconv.Quote(masked)
-		redacted = strings.ReplaceAll(redacted, quotedRaw[1:len(quotedRaw)-1], quotedMasked[1:len(quotedMasked)-1])
-		redacted = strings.ReplaceAll(redacted, raw, masked)
-	}
+	redacted := applySpans(msg, urlSpans(msg, append(requestURLForms(request), errorURLForms(err)...)))
 	redacted = queryParamInText.ReplaceAllStringFunc(redacted, func(match string) string {
 		name, value, _ := strings.Cut(match[1:], "=")
 		if value == "" || value == "xxxxx" || !isCredentialParam(name) {
@@ -237,6 +229,96 @@ func redactRequestError(request *retryablehttp.Request, err error) error {
 		return err
 	}
 	return &redactedError{msg: redacted, err: err}
+}
+
+// span is a part of an error message and the text that replaces it.
+type span struct {
+	start, end int
+	text       string
+}
+
+// urlSpans finds, in the original message, every Go-quoted string, as net/http
+// prints a URL in url.Error and in a redirect's parse error, that holds a URL
+// with a credential value, and every raw occurrence of the given URL forms,
+// each with its masked replacement. A quoted string covers a redirect target
+// that appears only in the text of an error, such as a Location that failed
+// to parse.
+func urlSpans(msg string, forms []string) []span {
+	var spans []span
+	// A raw URL in the message can itself hold a quote, so try a quoted
+	// string from every quote rather than pairing quotes left to right.
+	for start := strings.IndexByte(msg, '"'); start >= 0; {
+		if end := quotedEnd(msg, start); end > start {
+			unquoted, err := strconv.Unquote(msg[start:end])
+			if err == nil {
+				if masked := maskCredentialQuery(unquoted); masked != unquoted {
+					spans = append(spans, span{start, end, strconv.Quote(masked)})
+				}
+			}
+		}
+		next := strings.IndexByte(msg[start+1:], '"')
+		if next < 0 {
+			break
+		}
+		start += 1 + next
+	}
+	for _, raw := range forms {
+		masked := maskCredentialQuery(raw)
+		if raw == "" || masked == raw {
+			continue
+		}
+		for from := 0; ; {
+			i := strings.Index(msg[from:], raw)
+			if i < 0 {
+				break
+			}
+			start := from + i
+			spans = append(spans, span{start, start + len(raw), masked})
+			from = start + len(raw)
+		}
+	}
+	return spans
+}
+
+// quotedEnd returns the end of the Go-quoted string that starts at msg[start],
+// or -1 if it is not closed.
+func quotedEnd(msg string, start int) int {
+	for i := start + 1; i < len(msg); i++ {
+		switch msg[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
+		}
+	}
+	return -1
+}
+
+// applySpans replaces non-overlapping spans of msg in one pass. Where spans
+// overlap, the one that starts first wins, and of those the longest, so a URL
+// that is a prefix of another never cuts the longer one short.
+func applySpans(msg string, spans []span) string {
+	if len(spans) == 0 {
+		return msg
+	}
+	sort.Slice(spans, func(i, j int) bool {
+		if spans[i].start != spans[j].start {
+			return spans[i].start < spans[j].start
+		}
+		return spans[i].end > spans[j].end
+	})
+	var b strings.Builder
+	last := 0
+	for _, sp := range spans {
+		if sp.start < last {
+			continue
+		}
+		b.WriteString(msg[last:sp.start])
+		b.WriteString(sp.text)
+		last = sp.end
+	}
+	b.WriteString(msg[last:])
+	return b.String()
 }
 
 // requestURLForms returns the request URL as retryablehttp and net/http
