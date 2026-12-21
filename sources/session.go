@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -129,7 +130,7 @@ func (s *Session) Do(request *retryablehttp.Request, source string) (*http.Respo
 	resp, err := s.Client.Do(request)
 	if err != nil {
 		// a failed request names its URL, API key included
-		return nil, redactRequestError(err)
+		return nil, redactRequestError(request, err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		// no caller reads the body of a failed response and none closed it,
@@ -201,26 +202,33 @@ func (e *redactedError) Temporary() bool {
 // a query allows, so only a quote, a space or a query separator ends it.
 var queryParamInText = regexp.MustCompile(`[?&;]([^=?&;#\s"<>]+)=([^&;#\s"<>]*)`)
 
-// redactRequestError masks, in err's message, the values of credential-named
-// query parameters exactly as they appear there, escaped or not. A transport
-// error such as a timeout or a refused connection prints the whole request
-// URL. Only the value spans change, in one pass, so the address, the port
-// and the rest of the message stay readable.
-func redactRequestError(err error) error {
+// redactRequestError masks the values of credential-named query parameters
+// in err's message. A transport error such as a timeout or a refused
+// connection prints the whole request URL, raw in retryablehttp's wrapper and
+// Go-quoted in net/http's url.Error. Each form of the request URL is replaced
+// whole by a copy with those values masked, using the URL's own query
+// boundaries, so a value holding a semicolon, a space, a quote or an angle
+// bracket is masked in full, and the address, the port and the rest of the
+// message stay readable. A last pass masks any other rendering of a
+// credential parameter that is still left in the text.
+func redactRequestError(request *retryablehttp.Request, err error) error {
 	if err == nil {
 		return err
 	}
 	msg := err.Error()
-	redacted := queryParamInText.ReplaceAllStringFunc(msg, func(match string) string {
+	redacted := msg
+	for _, raw := range requestURLForms(request) {
+		masked := maskCredentialQuery(raw)
+		if masked == raw {
+			continue
+		}
+		quotedRaw, quotedMasked := strconv.Quote(raw), strconv.Quote(masked)
+		redacted = strings.ReplaceAll(redacted, quotedRaw[1:len(quotedRaw)-1], quotedMasked[1:len(quotedMasked)-1])
+		redacted = strings.ReplaceAll(redacted, raw, masked)
+	}
+	redacted = queryParamInText.ReplaceAllStringFunc(redacted, func(match string) string {
 		name, value, _ := strings.Cut(match[1:], "=")
-		if value == "" {
-			return match
-		}
-		decoded, err := url.QueryUnescape(name)
-		if err != nil {
-			decoded = name
-		}
-		if _, ok := credentialQueryParams[strings.ToLower(decoded)]; !ok {
+		if value == "" || value == "xxxxx" || !isCredentialParam(name) {
 			return match
 		}
 		return match[:1] + name + "=xxxxx"
@@ -229,4 +237,59 @@ func redactRequestError(err error) error {
 		return err
 	}
 	return &redactedError{msg: redacted, err: err}
+}
+
+// requestURLForms returns the request URL as retryablehttp and net/http
+// print it.
+func requestURLForms(request *retryablehttp.Request) []string {
+	if request == nil {
+		return nil
+	}
+	var forms []string
+	if request.URL != nil {
+		forms = append(forms, request.URL.String())
+	}
+	if request.Request != nil && request.Request.URL != nil {
+		forms = append(forms, request.Request.URL.String(), request.Request.URL.Redacted())
+	}
+	return forms
+}
+
+// maskCredentialQuery masks, in a URL string, the values of credential-named
+// query parameters. Parameters are split on "&" only, as net/url does, so a
+// value is masked up to the next parameter or the fragment.
+func maskCredentialQuery(raw string) string {
+	q := strings.IndexByte(raw, '?')
+	if q < 0 {
+		return raw
+	}
+	end := len(raw)
+	if h := strings.IndexByte(raw[q:], '#'); h >= 0 {
+		end = q + h
+	}
+	pairs := strings.Split(raw[q+1:end], "&")
+	changed := false
+	for i, pair := range pairs {
+		name, value, ok := strings.Cut(pair, "=")
+		if !ok || value == "" || !isCredentialParam(name) {
+			continue
+		}
+		pairs[i] = name + "=xxxxx"
+		changed = true
+	}
+	if !changed {
+		return raw
+	}
+	return raw[:q+1] + strings.Join(pairs, "&") + raw[end:]
+}
+
+// isCredentialParam reports whether a query parameter name, as it appears in
+// a URL, decodes to one of credentialQueryParams.
+func isCredentialParam(name string) bool {
+	decoded, err := url.QueryUnescape(name)
+	if err != nil {
+		decoded = name
+	}
+	_, ok := credentialQueryParams[strings.ToLower(decoded)]
+	return ok
 }

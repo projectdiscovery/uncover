@@ -3,6 +3,7 @@ package sources
 import (
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -199,13 +200,36 @@ func TestRedactRequestErrorMasksOnlyCredentialValues(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, redactRequestError(errors.New(tc.msg)).Error())
+			require.Equal(t, tc.want, redactRequestError(nil, errors.New(tc.msg)).Error())
+		})
+	}
+}
+
+// A raw credential value may hold bytes that end a parameter in the error's
+// text: a semicolon, a space, a quote or an angle bracket. The value is
+// masked by the request URL's own query boundaries, in both the raw form
+// retryablehttp prints and the quoted form of url.Error.
+func TestRedactRequestErrorMasksWholeRawValues(t *testing.T) {
+	for _, secret := range []string{"PREFIX;SECRET", ";SECRET", "SEC RET", `SEC"RET`, "SEC<RET>", "SEC%3BRET", "SEC'RET"} {
+		t.Run(secret, func(t *testing.T) {
+			request, err := retryablehttp.NewRequest(http.MethodGet, "http://127.0.0.1:12341/search", nil)
+			require.NoError(t, err)
+			request.URL.RawQuery = "key=" + secret + "&q=visible"
+			request.Request.URL.RawQuery = request.URL.RawQuery
+			inner := &url.Error{Op: "Get", URL: request.Request.URL.String(), Err: errors.New("connection refused")}
+			wrapped := fmt.Errorf("%s %s giving up after 1 attempts: %w", request.Method, request.URL, inner)
+
+			got := redactRequestError(request, wrapped).Error()
+			require.NotContains(t, got, "SECRET")
+			require.NotContains(t, got, "RET")
+			require.Contains(t, got, "q=visible")
+			require.Contains(t, got, "127.0.0.1:12341")
 		})
 	}
 }
 
 func TestRedactedErrorForwardsTimeout(t *testing.T) {
-	err := redactRequestError(&url.Error{Op: "Get", URL: "http://example.com/?key=SECRET", Err: timeoutErr{}})
+	err := redactRequestError(nil, &url.Error{Op: "Get", URL: "http://example.com/?key=SECRET", Err: timeoutErr{}})
 	require.NotContains(t, err.Error(), "SECRET")
 	var timeout interface{ Timeout() bool }
 	require.ErrorAs(t, err, &timeout)
