@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -156,18 +155,6 @@ var credentialQueryParams = map[string]struct{}{
 // redactedRequestURL returns the request URL with the values of
 // credential-named query parameters masked, so errors built from it are
 // safe to print and paste into issue reports.
-// credentialValueInURL matches a non-empty credential query value inside the
-// text of an error, raw or escaped, so only that value is masked and the rest
-// of the message, such as the host and port, stays as it was.
-var credentialValueInURL = func() *regexp.Regexp {
-	names := make([]string, 0, len(credentialQueryParams))
-	for name := range credentialQueryParams {
-		names = append(names, regexp.QuoteMeta(name))
-	}
-	sort.Strings(names)
-	return regexp.MustCompile(`(?i)[?&;](?:` + strings.Join(names, "|") + `)=[^&#\s"'<>]+`)
-}()
-
 func redactedRequestURL(request *retryablehttp.Request) string {
 	if request == nil {
 		return ""
@@ -209,6 +196,11 @@ func (e *redactedError) Temporary() bool {
 	return errors.As(e.err, &t) && t.Temporary()
 }
 
+// queryParamInText matches one query parameter inside the text of an error,
+// with its name and its whole value. The value may hold an apostrophe, which
+// a query allows, so only a quote, a space or a query separator ends it.
+var queryParamInText = regexp.MustCompile(`[?&;]([^=?&;#\s"<>]+)=([^&;#\s"<>]*)`)
+
 // redactRequestError masks, in err's message, the values of credential-named
 // query parameters exactly as they appear there, escaped or not. A transport
 // error such as a timeout or a refused connection prints the whole request
@@ -219,9 +211,19 @@ func redactRequestError(err error) error {
 		return err
 	}
 	msg := err.Error()
-	redacted := credentialValueInURL.ReplaceAllStringFunc(msg, func(match string) string {
-		name, _, _ := strings.Cut(match, "=")
-		return name + "=xxxxx"
+	redacted := queryParamInText.ReplaceAllStringFunc(msg, func(match string) string {
+		name, value, _ := strings.Cut(match[1:], "=")
+		if value == "" {
+			return match
+		}
+		decoded, err := url.QueryUnescape(name)
+		if err != nil {
+			decoded = name
+		}
+		if _, ok := credentialQueryParams[strings.ToLower(decoded)]; !ok {
+			return match
+		}
+		return match[:1] + name + "=xxxxx"
 	})
 	if redacted == msg {
 		return err

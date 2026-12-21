@@ -182,6 +182,16 @@ func TestRedactRequestErrorMasksOnlyCredentialValues(t *testing.T) {
 			want: `Get "http://127.0.0.1:12341/?key=xxxxx": dial tcp 127.0.0.1:12341: connect: connection refused`,
 		},
 		{
+			name: "apostrophe in value",
+			msg:  `Get "http://h/?key='SECRET&q=visible&token=PRE'SECRET": refused`,
+			want: `Get "http://h/?key=xxxxx&q=visible&token=xxxxx": refused`,
+		},
+		{
+			name: "encoded parameter name",
+			msg:  `Get "http://h/?k%65y=SECRET&q=visible": refused`,
+			want: `Get "http://h/?k%65y=xxxxx&q=visible": refused`,
+		},
+		{
 			name: "repeated values",
 			msg:  `GET http://h/?key=x&key=x&key=x&key=x giving up: Get "http://h/?key=x&key=x&key=x&key=x": refused`,
 			want: `GET http://h/?key=xxxxx&key=xxxxx&key=xxxxx&key=xxxxx giving up: Get "http://h/?key=xxxxx&key=xxxxx&key=xxxxx&key=xxxxx": refused`,
