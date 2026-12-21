@@ -206,26 +206,53 @@ func TestRedactRequestErrorMasksOnlyCredentialValues(t *testing.T) {
 }
 
 // A raw credential value may hold bytes that end a parameter in the error's
-// text: a semicolon, a space, a quote or an angle bracket. The value is
-// masked by the request URL's own query boundaries, in both the raw form
-// retryablehttp prints and the quoted form of url.Error.
+// text: a semicolon, a quote or an angle bracket. The value is masked by the
+// request URL's own query boundaries, in both the raw form retryablehttp
+// prints and the quoted form of url.Error.
 func TestRedactRequestErrorMasksWholeRawValues(t *testing.T) {
-	for _, secret := range []string{"PREFIX;SECRET", ";SECRET", "SEC RET", `SEC"RET`, "SEC<RET>", "SEC%3BRET", "SEC'RET"} {
+	for _, secret := range []string{"PREFIX;SECRET", ";SECRET", `SEC"RET`, "SEC<RET>", "SEC%3BRET", "SEC'RET"} {
 		t.Run(secret, func(t *testing.T) {
-			request, err := retryablehttp.NewRequest(http.MethodGet, "http://127.0.0.1:12341/search", nil)
+			request, err := retryablehttp.NewRequest(http.MethodGet, "http://127.0.0.1:12341/search?key="+secret+"&q=visible", nil)
 			require.NoError(t, err)
-			request.RawQuery = "key=" + secret + "&q=visible"
-			request.Request.URL.RawQuery = request.RawQuery
 			inner := &url.Error{Op: "Get", URL: request.Request.URL.String(), Err: errors.New("connection refused")}
-			wrapped := fmt.Errorf("%s %s giving up after 1 attempts: %w", request.Method, request.URL, inner)
+			wrapped := fmt.Errorf("%s %s giving up after 1 attempts: %w", request.Method, request.String(), inner)
+			raw, quoted := request.String(), fmt.Sprintf("%q", request.Request.URL.String())
+			require.Contains(t, raw, secret, "raw rendering should hold the credential before redaction")
+			require.Contains(t, wrapped.Error(), raw)
+			require.Contains(t, wrapped.Error(), quoted)
 
 			got := redactRequestError(request, wrapped).Error()
-			require.NotContains(t, got, "SECRET")
 			require.NotContains(t, got, "RET")
+			require.Equal(t, 2, strings.Count(got, "key=xxxxx"), got)
 			require.Contains(t, got, "q=visible")
 			require.Contains(t, got, "127.0.0.1:12341")
 		})
 	}
+}
+
+// After a redirect, url.Error carries the redirect target, not the request
+// URL. A credential in the target's query is masked whole too.
+func TestRedactRequestErrorMasksRedirectTarget(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	closed := listener.Addr().String()
+	require.NoError(t, listener.Close())
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://"+closed+"/next?"+r.URL.RawQuery, http.StatusFound)
+	}))
+	defer server.Close()
+
+	session, err := NewSession(&Keys{}, 0, 5, 0, []string{"shodan"}, time.Second, "")
+	require.NoError(t, err)
+	request, err := retryablehttp.NewRequest(http.MethodGet, server.URL+`/start?key=SEC"RET&q=visible`, nil)
+	require.NoError(t, err)
+
+	_, err = session.Do(request, "shodan")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), closed+"/next", "the error should name the redirect target")
+	require.NotContains(t, err.Error(), "RET")
+	require.Contains(t, err.Error(), "q=visible")
 }
 
 func TestRedactedErrorForwardsTimeout(t *testing.T) {

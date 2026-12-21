@@ -217,7 +217,7 @@ func redactRequestError(request *retryablehttp.Request, err error) error {
 	}
 	msg := err.Error()
 	redacted := msg
-	for _, raw := range requestURLForms(request) {
+	for _, raw := range append(requestURLForms(request), errorURLForms(err)...) {
 		masked := maskCredentialQuery(raw)
 		if masked == raw {
 			continue
@@ -251,6 +251,20 @@ func requestURLForms(request *retryablehttp.Request) []string {
 	}
 	if request.Request != nil && request.Request.URL != nil {
 		forms = append(forms, request.Request.URL.String(), request.Request.URL.Redacted())
+	}
+	return forms
+}
+
+// errorURLForms returns the URL of each url.Error in err's chain. After a
+// redirect, net/http reports the redirect target there, not the request URL.
+func errorURLForms(err error) []string {
+	var forms []string
+	for ; err != nil; err = errors.Unwrap(err) {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			forms = append(forms, urlErr.URL)
+			err = urlErr
+		}
 	}
 	return forms
 }
