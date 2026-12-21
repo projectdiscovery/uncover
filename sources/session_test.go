@@ -273,8 +273,7 @@ func TestRedactRequestErrorMasksRedirectTargetsInText(t *testing.T) {
 		request, err := retryablehttp.NewRequest(http.MethodGet, "http://h/start?q=x", nil)
 		require.NoError(t, err)
 		location := `/bad%zz?key=SEC"RET&q=visible`
-		_, parseErr := url.Parse(location)
-		require.Error(t, parseErr)
+		parseErr := &url.Error{Op: "parse", URL: location, Err: url.EscapeError("%zz")}
 		inner := &url.Error{Op: "Get", URL: request.Request.URL.String(), Err: fmt.Errorf("failed to parse Location header %q: %v", location, parseErr)}
 		got := redactRequestError(request, inner).Error()
 		require.NotContains(t, got, "RET")
