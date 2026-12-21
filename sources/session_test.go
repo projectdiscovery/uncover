@@ -2,6 +2,7 @@ package sources
 
 import (
 	"crypto/x509"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -166,10 +167,35 @@ func TestSessionTransportErrorRedactsCredentialParams(t *testing.T) {
 	require.Contains(t, err.Error(), "visible-term", "non-credential query params should stay for debugging")
 }
 
+func TestRedactRequestErrorMasksOnlyCredentialValues(t *testing.T) {
+	cases := []struct {
+		name, msg, want string
+	}{
+		{
+			name: "lowercase escape",
+			msg:  `Get "http://h/search?api-key=ANOTHER%2fSECRET&key=%53ECRET&q=x": refused`,
+			want: `Get "http://h/search?api-key=xxxxx&key=xxxxx&q=x": refused`,
+		},
+		{
+			name: "short key keeps address",
+			msg:  `Get "http://127.0.0.1:12341/?key=1": dial tcp 127.0.0.1:12341: connect: connection refused`,
+			want: `Get "http://127.0.0.1:12341/?key=xxxxx": dial tcp 127.0.0.1:12341: connect: connection refused`,
+		},
+		{
+			name: "repeated values",
+			msg:  `GET http://h/?key=x&key=x&key=x&key=x giving up: Get "http://h/?key=x&key=x&key=x&key=x": refused`,
+			want: `GET http://h/?key=xxxxx&key=xxxxx&key=xxxxx&key=xxxxx giving up: Get "http://h/?key=xxxxx&key=xxxxx&key=xxxxx&key=xxxxx": refused`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, redactRequestError(errors.New(tc.msg)).Error())
+		})
+	}
+}
+
 func TestRedactedErrorForwardsTimeout(t *testing.T) {
-	request, err := retryablehttp.NewRequest(http.MethodGet, "http://example.com/?key=SECRET", nil)
-	require.NoError(t, err)
-	err = redactRequestError(request, &url.Error{Op: "Get", URL: "http://example.com/?key=SECRET", Err: timeoutErr{}})
+	err := redactRequestError(&url.Error{Op: "Get", URL: "http://example.com/?key=SECRET", Err: timeoutErr{}})
 	require.NotContains(t, err.Error(), "SECRET")
 	var timeout interface{ Timeout() bool }
 	require.ErrorAs(t, err, &timeout)

@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -128,7 +130,7 @@ func (s *Session) Do(request *retryablehttp.Request, source string) (*http.Respo
 	resp, err := s.Client.Do(request)
 	if err != nil {
 		// a failed request names its URL, API key included
-		return nil, redactRequestError(request, err)
+		return nil, redactRequestError(err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		// no caller reads the body of a failed response and none closed it,
@@ -154,6 +156,18 @@ var credentialQueryParams = map[string]struct{}{
 // redactedRequestURL returns the request URL with the values of
 // credential-named query parameters masked, so errors built from it are
 // safe to print and paste into issue reports.
+// credentialValueInURL matches a non-empty credential query value inside the
+// text of an error, raw or escaped, so only that value is masked and the rest
+// of the message, such as the host and port, stays as it was.
+var credentialValueInURL = func() *regexp.Regexp {
+	names := make([]string, 0, len(credentialQueryParams))
+	for name := range credentialQueryParams {
+		names = append(names, regexp.QuoteMeta(name))
+	}
+	sort.Strings(names)
+	return regexp.MustCompile(`(?i)[?&;](?:` + strings.Join(names, "|") + `)=[^&#\s"'<>]+`)
+}()
+
 func redactedRequestURL(request *retryablehttp.Request) string {
 	if request == nil {
 		return ""
@@ -195,34 +209,22 @@ func (e *redactedError) Temporary() bool {
 	return errors.As(e.err, &t) && t.Temporary()
 }
 
-// redactRequestError masks, in err's message, the values of the request's
-// credential-named query parameters, as they appear raw or escaped. A
-// transport error such as a timeout or a refused connection prints the whole
-// request URL.
-func redactRequestError(request *retryablehttp.Request, err error) error {
-	if err == nil || request == nil {
-		return err
-	}
-	parsed, parseErr := url.Parse(request.String())
-	if parseErr != nil {
+// redactRequestError masks, in err's message, the values of credential-named
+// query parameters exactly as they appear there, escaped or not. A transport
+// error such as a timeout or a refused connection prints the whole request
+// URL. Only the value spans change, in one pass, so the address, the port
+// and the rest of the message stay readable.
+func redactRequestError(err error) error {
+	if err == nil {
 		return err
 	}
 	msg := err.Error()
-	for name, values := range parsed.Query() {
-		if _, ok := credentialQueryParams[strings.ToLower(name)]; !ok {
-			continue
-		}
-		for _, value := range values {
-			if value == "" {
-				continue
-			}
-			for _, form := range []string{value, url.QueryEscape(value), url.PathEscape(value)} {
-				msg = strings.ReplaceAll(msg, form, "xxxxx")
-			}
-		}
-	}
-	if msg == err.Error() {
+	redacted := credentialValueInURL.ReplaceAllStringFunc(msg, func(match string) string {
+		name, _, _ := strings.Cut(match, "=")
+		return name + "=xxxxx"
+	})
+	if redacted == msg {
 		return err
 	}
-	return &redactedError{msg: msg, err: err}
+	return &redactedError{msg: redacted, err: err}
 }
