@@ -214,8 +214,8 @@ func TestRedactRequestErrorMasksWholeRawValues(t *testing.T) {
 		t.Run(secret, func(t *testing.T) {
 			request, err := retryablehttp.NewRequest(http.MethodGet, "http://127.0.0.1:12341/search", nil)
 			require.NoError(t, err)
-			request.URL.RawQuery = "key=" + secret + "&q=visible"
-			request.Request.URL.RawQuery = request.URL.RawQuery
+			request.RawQuery = "key=" + secret + "&q=visible"
+			request.Request.URL.RawQuery = request.RawQuery
 			inner := &url.Error{Op: "Get", URL: request.Request.URL.String(), Err: errors.New("connection refused")}
 			wrapped := fmt.Errorf("%s %s giving up after 1 attempts: %w", request.Method, request.URL, inner)
 

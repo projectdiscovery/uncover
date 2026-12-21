@@ -247,7 +247,7 @@ func requestURLForms(request *retryablehttp.Request) []string {
 	}
 	var forms []string
 	if request.URL != nil {
-		forms = append(forms, request.URL.String())
+		forms = append(forms, request.String())
 	}
 	if request.Request != nil && request.Request.URL != nil {
 		forms = append(forms, request.Request.URL.String(), request.Request.URL.Redacted())
