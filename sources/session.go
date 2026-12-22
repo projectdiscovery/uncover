@@ -172,11 +172,13 @@ func isDomainOrSubdomain(sub, parent string) bool {
 // normalizeHost lowercases host, drops one trailing root dot and converts an
 // internationalized name to its ASCII form, so that equal names compare equal.
 func normalizeHost(host string) string {
-	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	// Convert first, as net/http does before it dials: lowercasing first
+	// turns U+0130 into "i", so a name net/http dials as xn--… would
+	// compare equal to the request host.
 	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
-		return ascii
+		host = ascii
 	}
-	return host
+	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
 
 func (s *Session) Do(request *retryablehttp.Request, source string) (*http.Response, error) {

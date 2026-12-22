@@ -91,6 +91,21 @@ func TestIsDomainOrSubdomain(t *testing.T) {
 	require.True(t, isDomainOrSubdomain("api.example.com.", "api.example.com"))
 	require.True(t, isDomainOrSubdomain("xn--bcher-kva.example", "bücher.example"))
 	require.True(t, isDomainOrSubdomain("api.bücher.example", "xn--bcher-kva.example"))
+	// net/http dials api.xn--criminalip-p2fc.io, another domain, although
+	// strings.ToLower maps U+0130 to "i".
+	require.False(t, isDomainOrSubdomain("api.crİmİnalip.io", "api.criminalip.io"))
+	require.True(t, isDomainOrSubdomain("api.example.com。", "api.example.com"))
+}
+
+func TestCheckRedirectStopsAfterTenRedirects(t *testing.T) {
+	origin, err := http.NewRequest(http.MethodGet, "https://api.example.com/v1", nil)
+	require.NoError(t, err)
+	via := make([]*http.Request, 9)
+	for i := range via {
+		via[i] = origin
+	}
+	require.NoError(t, checkRedirect(origin, via))
+	require.EqualError(t, checkRedirect(origin, append(via, origin)), "stopped after 10 redirects")
 }
 
 // A header stored under a non-canonical key must not survive a redirect to
