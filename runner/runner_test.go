@@ -3,8 +3,11 @@ package runner
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/projectdiscovery/uncover"
@@ -206,5 +209,103 @@ func TestParseFields(t *testing.T) {
 				t.Errorf("For %q expected index %d to be %q, got %q", tt.input, i, tt.expected[i], v)
 			}
 		}
+	}
+}
+
+type fakeBalanceAgent struct {
+	name    string
+	balance *sources.AccountBalance
+}
+
+func (f fakeBalanceAgent) Name() string { return f.name }
+
+func (f fakeBalanceAgent) Query(ctx context.Context, session *sources.Session, query *sources.Query) (chan sources.Result, error) {
+	ch := make(chan sources.Result)
+	close(ch)
+	return ch, nil
+}
+
+func (f fakeBalanceAgent) Balance(ctx context.Context, session *sources.Session) (*sources.AccountBalance, error) {
+	return f.balance, nil
+}
+
+func TestRunner_CheckCredits_JSONSingleLine(t *testing.T) {
+	isolateProviderConfig(t)
+
+	tests := []struct {
+		name           string
+		verbose        bool
+		withOutputFile bool
+	}{
+		{name: "default", verbose: false, withOutputFile: false},
+		{name: "with_output_file", verbose: false, withOutputFile: true},
+		{name: "verbose", verbose: true, withOutputFile: false},
+		{name: "verbose_with_output_file", verbose: true, withOutputFile: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			origStdout := os.Stdout
+			rPipe, wPipe, err := os.Pipe()
+			require.NoError(t, err)
+			os.Stdout = wPipe
+			t.Cleanup(func() {
+				os.Stdout = origStdout
+				_ = rPipe.Close()
+				_ = wPipe.Close()
+			})
+
+			var outPath string
+			if tt.withOutputFile {
+				outPath = filepath.Join(t.TempDir(), "credits.json")
+			}
+
+			opts := &Options{
+				CheckCredits: true,
+				JSON:         true,
+				Verbose:      tt.verbose,
+				OutputFile:   outPath,
+				Engine:       []string{"shodan"},
+			}
+			r, err := NewRunner(opts)
+			require.NoError(t, err)
+
+			expected := &sources.AccountBalance{
+				Engine:    "shodan",
+				Remaining: 42,
+			}
+			r.service.Agents = []sources.Agent{
+				fakeBalanceAgent{name: "shodan", balance: expected},
+			}
+
+			err = r.Run(context.Background())
+			require.NoError(t, err)
+			r.Close()
+
+			_ = wPipe.Close()
+			os.Stdout = origStdout
+
+			stdoutBytes, err := io.ReadAll(rPipe)
+			require.NoError(t, err)
+			stdoutLines := strings.Split(strings.TrimSpace(string(stdoutBytes)), "\n")
+			require.Len(t, stdoutLines, 1, "expected exactly 1 JSON line on stdout, got: %q", string(stdoutBytes))
+
+			var gotStdout sources.AccountBalance
+			require.NoError(t, json.Unmarshal([]byte(stdoutLines[0]), &gotStdout))
+			require.Equal(t, expected.Engine, gotStdout.Engine)
+			require.Equal(t, expected.Remaining, gotStdout.Remaining)
+
+			if tt.withOutputFile {
+				fileBytes, err := os.ReadFile(outPath)
+				require.NoError(t, err)
+				fileLines := strings.Split(strings.TrimSpace(string(fileBytes)), "\n")
+				require.Len(t, fileLines, 1, "expected exactly 1 JSON line in output file, got: %q", string(fileBytes))
+
+				var gotFile sources.AccountBalance
+				require.NoError(t, json.Unmarshal([]byte(fileLines[0]), &gotFile))
+				require.Equal(t, expected.Engine, gotFile.Engine)
+				require.Equal(t, expected.Remaining, gotFile.Remaining)
+			}
+		})
 	}
 }
