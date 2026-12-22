@@ -245,53 +245,29 @@ type span struct {
 // to parse.
 func urlSpans(msg string, forms []string) []span {
 	var spans []span
-	// A raw URL in the message can itself hold a quote, so try a quoted
-	// string from every quote rather than pairing quotes left to right.
-	for start := strings.IndexByte(msg, '"'); start >= 0; {
-		if end := quotedEnd(msg, start); end > start {
-			unquoted, err := strconv.Unquote(msg[start:end])
-			if err == nil {
-				if masked := maskCredentialQuery(unquoted); masked != unquoted {
-					spans = append(spans, span{start, end, strconv.Quote(masked)})
-				}
+	add := func(needle, text string) {
+		for from := 0; ; {
+			i := strings.Index(msg[from:], needle)
+			if i < 0 {
+				return
 			}
+			start := from + i
+			spans = append(spans, span{start, start + len(needle), text})
+			from = start + len(needle)
 		}
-		next := strings.IndexByte(msg[start+1:], '"')
-		if next < 0 {
-			break
-		}
-		start += 1 + next
 	}
+	// Each known URL is looked up as written and as %q prints it, which keeps
+	// the scan linear in the message: net/http quotes a redirect target, and
+	// a server controls how many quotes that text holds.
 	for _, raw := range forms {
 		masked := maskCredentialQuery(raw)
 		if raw == "" || masked == raw {
 			continue
 		}
-		for from := 0; ; {
-			i := strings.Index(msg[from:], raw)
-			if i < 0 {
-				break
-			}
-			start := from + i
-			spans = append(spans, span{start, start + len(raw), masked})
-			from = start + len(raw)
-		}
+		add(strconv.Quote(raw), strconv.Quote(masked))
+		add(raw, masked)
 	}
 	return spans
-}
-
-// quotedEnd returns the end of the Go-quoted string that starts at msg[start],
-// or -1 if it is not closed.
-func quotedEnd(msg string, start int) int {
-	for i := start + 1; i < len(msg); i++ {
-		switch msg[i] {
-		case '\\':
-			i++
-		case '"':
-			return i + 1
-		}
-	}
-	return -1
 }
 
 // applySpans replaces non-overlapping spans of msg in one pass. Where spans

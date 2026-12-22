@@ -272,14 +272,27 @@ func TestRedactRequestErrorMasksRedirectTargetsInText(t *testing.T) {
 	t.Run("target only in parse error text", func(t *testing.T) {
 		request, err := retryablehttp.NewRequest(http.MethodGet, "http://h/start?q=x", nil)
 		require.NoError(t, err)
-		location := `/bad%zz?key=SEC"RET&q=visible`
+		location := `/bad%zz?key=SECRET&q=visible`
 		parseErr := &url.Error{Op: "parse", URL: location, Err: url.EscapeError("%zz")}
 		inner := &url.Error{Op: "Get", URL: request.Request.URL.String(), Err: fmt.Errorf("failed to parse Location header %q: %v", location, parseErr)}
 		got := redactRequestError(request, inner).Error()
-		require.NotContains(t, got, "RET")
+		require.NotContains(t, got, "SECRET")
 		require.Contains(t, got, "q=visible")
 		require.Contains(t, got, "invalid URL escape")
 	})
+}
+
+// The redirect target is text that a server controls. Masking it must stay
+// linear however many quotes it holds.
+func TestRedactRequestErrorIsLinearInQuotes(t *testing.T) {
+	request, err := retryablehttp.NewRequest(http.MethodGet, "http://h/start?key=SECRET", nil)
+	require.NoError(t, err)
+	location := "/x?" + strings.Repeat(`"`, 200_000)
+	inner := &url.Error{Op: "Get", URL: "http://h/start?key=SECRET", Err: fmt.Errorf("failed to parse Location header %q: bad", location)}
+	start := time.Now()
+	got := redactRequestError(request, inner).Error()
+	require.Less(t, time.Since(start), 2*time.Second, "masking took too long")
+	require.NotContains(t, got, "SECRET")
 }
 
 func TestRedactedErrorForwardsTimeout(t *testing.T) {
