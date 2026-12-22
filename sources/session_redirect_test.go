@@ -1,0 +1,91 @@
+package sources
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/projectdiscovery/retryablehttp-go"
+	"github.com/stretchr/testify/require"
+)
+
+type seenKeys struct {
+	mu   sync.Mutex
+	keys []string
+}
+
+func (s *seenKeys) add(r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keys = append(s.keys, r.Header.Get("X-QuakeToken")+"|"+r.Header.Get("User-Agent"))
+}
+
+func (s *seenKeys) get() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.keys...)
+}
+
+// An engine's API key header follows a redirect only to the same host or a
+// subdomain of it, never to another host.
+func TestSessionKeyHeadersStayOnTheRequestHost(t *testing.T) {
+	var other seenKeys
+	otherServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		other.add(r)
+	}))
+	t.Cleanup(otherServer.Close)
+	_, otherPort, err := net.SplitHostPort(otherServer.Listener.Addr().String())
+	require.NoError(t, err)
+
+	var origin seenKeys
+	originServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin.add(r)
+		switch r.URL.Path {
+		case "/same":
+			http.Redirect(w, r, "/done", http.StatusFound)
+		case "/cross":
+			http.Redirect(w, r, "http://other.test:"+otherPort+"/stolen", http.StatusFound)
+		}
+	}))
+	t.Cleanup(originServer.Close)
+
+	session, err := NewSession(&Keys{}, 0, 5, 0, []string{"quake"}, time.Second, "")
+	require.NoError(t, err)
+	transport, ok := session.Client.HTTPClient.Transport.(*http.Transport)
+	require.True(t, ok)
+	transport.Proxy = nil
+	dialer := &net.Dialer{}
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if strings.HasPrefix(addr, "other.test:") {
+			addr = otherServer.Listener.Addr().String()
+		}
+		return dialer.DialContext(ctx, network, addr)
+	}
+
+	for _, path := range []string{"/same", "/cross"} {
+		request, err := retryablehttp.NewRequest(http.MethodGet, originServer.URL+path, nil)
+		require.NoError(t, err)
+		request.Header.Set("X-QuakeToken", "s3cr3t")
+		request.Header.Set("User-Agent", "uncover-test")
+		resp, err := session.Do(request, "quake")
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+	}
+
+	require.Equal(t, []string{"s3cr3t|uncover-test", "s3cr3t|uncover-test", "s3cr3t|uncover-test"}, origin.get(), "a same-host redirect keeps the key")
+	require.Equal(t, []string{"|uncover-test"}, other.get(), "the other host must not receive the key")
+}
+
+func TestIsDomainOrSubdomain(t *testing.T) {
+	require.True(t, isDomainOrSubdomain("api.quake.360.net", "api.quake.360.net"))
+	require.True(t, isDomainOrSubdomain("v2.api.example.com", "api.example.com"))
+	require.True(t, isDomainOrSubdomain("API.Example.com", "api.example.com"))
+	require.False(t, isDomainOrSubdomain("example.com", "api.example.com"))
+	require.False(t, isDomainOrSubdomain("evilapi.example.com", "api.example.com"))
+	require.False(t, isDomainOrSubdomain("1.2.3.4", "2.3.4"))
+}

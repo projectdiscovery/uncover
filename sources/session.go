@@ -3,8 +3,10 @@ package sources
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -71,8 +73,9 @@ func NewSession(keys *Keys, retryMax, timeout, rateLimit int, engines []string, 
 	}
 
 	httpclient := &http.Client{
-		Transport: Transport,
-		Timeout:   time.Duration(timeout) * time.Second,
+		Transport:     Transport,
+		Timeout:       time.Duration(timeout) * time.Second,
+		CheckRedirect: checkRedirect,
 	}
 
 	options := retryablehttp.Options{RetryMax: retryMax}
@@ -115,6 +118,54 @@ func NewSession(keys *Keys, retryMax, timeout, rateLimit int, engines []string, 
 	}
 
 	return session, nil
+}
+
+// redirectSafeHeaders are the request headers that may follow a redirect to
+// another host. Engines send their API keys in headers of their own, such as
+// X-API-Key, X-QuakeToken or API-KEY.
+var redirectSafeHeaders = map[string]struct{}{
+	"Accept":          {},
+	"Accept-Encoding": {},
+	"Accept-Language": {},
+	"Content-Type":    {},
+	"User-Agent":      {},
+}
+
+// checkRedirect keeps an engine's headers on the host the request was sent
+// to. net/http copies every header to a redirect target and drops only
+// Authorization, Cookie and the like when the host changes, so an API key in
+// any other header followed a redirect to another host. A redirect to the
+// same host, or to a subdomain of it, keeps them, as net/http does for its
+// own sensitive headers.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if len(via) == 0 || req.URL == nil || via[0].URL == nil {
+		return nil
+	}
+	if isDomainOrSubdomain(req.URL.Hostname(), via[0].URL.Hostname()) {
+		return nil
+	}
+	for name := range req.Header {
+		if _, ok := redirectSafeHeaders[http.CanonicalHeaderKey(name)]; !ok {
+			req.Header.Del(name)
+		}
+	}
+	return nil
+}
+
+// isDomainOrSubdomain reports whether sub is parent or a subdomain of it. An
+// IP address has no subdomains.
+func isDomainOrSubdomain(sub, parent string) bool {
+	sub, parent = strings.ToLower(sub), strings.ToLower(parent)
+	if sub == parent {
+		return true
+	}
+	if net.ParseIP(parent) != nil || net.ParseIP(sub) != nil {
+		return false
+	}
+	return strings.HasSuffix(sub, "."+parent)
 }
 
 func (s *Session) Do(request *retryablehttp.Request, source string) (*http.Response, error) {
