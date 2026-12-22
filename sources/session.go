@@ -3,8 +3,10 @@ package sources
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"github.com/projectdiscovery/ratelimit"
 	"github.com/projectdiscovery/retryablehttp-go"
 	"github.com/projectdiscovery/utils/errkit"
+	"golang.org/x/net/idna"
 )
 
 // DefaultRateLimits of all/most of sources are hardcoded by default to improve performance
@@ -71,8 +74,9 @@ func NewSession(keys *Keys, retryMax, timeout, rateLimit int, engines []string, 
 	}
 
 	httpclient := &http.Client{
-		Transport: Transport,
-		Timeout:   time.Duration(timeout) * time.Second,
+		Transport:     Transport,
+		Timeout:       time.Duration(timeout) * time.Second,
+		CheckRedirect: checkRedirect,
 	}
 
 	options := retryablehttp.Options{RetryMax: retryMax}
@@ -115,6 +119,66 @@ func NewSession(keys *Keys, retryMax, timeout, rateLimit int, engines []string, 
 	}
 
 	return session, nil
+}
+
+// redirectSafeHeaders are the request headers that may follow a redirect to
+// another host. Engines send their API keys in headers of their own, such as
+// X-API-Key, X-QuakeToken or API-KEY.
+var redirectSafeHeaders = map[string]struct{}{
+	"Accept":          {},
+	"Accept-Encoding": {},
+	"Accept-Language": {},
+	"Content-Type":    {},
+	"User-Agent":      {},
+}
+
+// checkRedirect keeps an engine's headers on the host the request was sent
+// to. net/http copies every header to a redirect target and drops only
+// Authorization, Cookie and the like when the host changes, so an API key in
+// any other header followed a redirect to another host. A redirect to the
+// same host, or to a subdomain of it, keeps them, as net/http does for its
+// own sensitive headers.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if len(via) == 0 || req.URL == nil || via[0].URL == nil {
+		return nil
+	}
+	if isDomainOrSubdomain(req.URL.Hostname(), via[0].URL.Hostname()) {
+		return nil
+	}
+	for name := range req.Header {
+		if _, ok := redirectSafeHeaders[http.CanonicalHeaderKey(name)]; !ok {
+			delete(req.Header, name)
+		}
+	}
+	return nil
+}
+
+// isDomainOrSubdomain reports whether sub is parent or a subdomain of it. An
+// IP address has no subdomains.
+func isDomainOrSubdomain(sub, parent string) bool {
+	sub, parent = normalizeHost(sub), normalizeHost(parent)
+	if sub == parent {
+		return true
+	}
+	if net.ParseIP(parent) != nil || net.ParseIP(sub) != nil {
+		return false
+	}
+	return strings.HasSuffix(sub, "."+parent)
+}
+
+// normalizeHost lowercases host, drops one trailing root dot and converts an
+// internationalized name to its ASCII form, so that equal names compare equal.
+func normalizeHost(host string) string {
+	// Convert first, as net/http does before it dials: lowercasing first
+	// turns U+0130 into "i", so a name net/http dials as xn--… would
+	// compare equal to the request host.
+	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+		host = ascii
+	}
+	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
 
 func (s *Session) Do(request *retryablehttp.Request, source string) (*http.Response, error) {
