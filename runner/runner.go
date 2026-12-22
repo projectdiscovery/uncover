@@ -141,7 +141,9 @@ func (r *Runner) CheckCredits(ctx context.Context) error {
 		if r.options.JSON {
 			data, err := json.Marshal(balance)
 			if err == nil {
-				gologger.Silent().Msg(string(data))
+				if r.options.Verbose {
+					gologger.Silent().Msg(string(data))
+				}
 				r.outputWriter.WriteString(string(data))
 			}
 		} else {
