@@ -15,6 +15,7 @@ import (
 	"github.com/projectdiscovery/ratelimit"
 	"github.com/projectdiscovery/retryablehttp-go"
 	"github.com/projectdiscovery/utils/errkit"
+	"golang.org/x/net/idna"
 )
 
 // DefaultRateLimits of all/most of sources are hardcoded by default to improve performance
@@ -149,7 +150,7 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	}
 	for name := range req.Header {
 		if _, ok := redirectSafeHeaders[http.CanonicalHeaderKey(name)]; !ok {
-			req.Header.Del(name)
+			delete(req.Header, name)
 		}
 	}
 	return nil
@@ -158,7 +159,7 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 // isDomainOrSubdomain reports whether sub is parent or a subdomain of it. An
 // IP address has no subdomains.
 func isDomainOrSubdomain(sub, parent string) bool {
-	sub, parent = strings.ToLower(sub), strings.ToLower(parent)
+	sub, parent = normalizeHost(sub), normalizeHost(parent)
 	if sub == parent {
 		return true
 	}
@@ -166,6 +167,16 @@ func isDomainOrSubdomain(sub, parent string) bool {
 		return false
 	}
 	return strings.HasSuffix(sub, "."+parent)
+}
+
+// normalizeHost lowercases host, drops one trailing root dot and converts an
+// internationalized name to its ASCII form, so that equal names compare equal.
+func normalizeHost(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+		return ascii
+	}
+	return host
 }
 
 func (s *Session) Do(request *retryablehttp.Request, source string) (*http.Response, error) {

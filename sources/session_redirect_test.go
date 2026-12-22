@@ -88,4 +88,22 @@ func TestIsDomainOrSubdomain(t *testing.T) {
 	require.False(t, isDomainOrSubdomain("example.com", "api.example.com"))
 	require.False(t, isDomainOrSubdomain("evilapi.example.com", "api.example.com"))
 	require.False(t, isDomainOrSubdomain("1.2.3.4", "2.3.4"))
+	require.True(t, isDomainOrSubdomain("api.example.com.", "api.example.com"))
+	require.True(t, isDomainOrSubdomain("xn--bcher-kva.example", "bücher.example"))
+	require.True(t, isDomainOrSubdomain("api.bücher.example", "xn--bcher-kva.example"))
+}
+
+// A header stored under a non-canonical key must not survive a redirect to
+// another host either.
+func TestCheckRedirectDropsNonCanonicalKeys(t *testing.T) {
+	origin, err := http.NewRequest(http.MethodGet, "https://api.example.com/v1", nil)
+	require.NoError(t, err)
+	next, err := http.NewRequest(http.MethodGet, "https://other.example/v1", nil)
+	require.NoError(t, err)
+	key := strings.ToLower("X-QuakeToken") // as a caller filling the map directly would
+	next.Header[key] = []string{"secret"}
+	next.Header.Set("User-Agent", "uncover")
+	require.NoError(t, checkRedirect(next, []*http.Request{origin}))
+	require.Empty(t, next.Header[key])
+	require.Equal(t, "uncover", next.Header.Get("User-Agent"))
 }
