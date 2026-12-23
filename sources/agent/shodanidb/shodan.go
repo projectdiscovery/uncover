@@ -35,7 +35,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 		defer close(results)
 
 		shodanRequest := &ShodanRequest{Query: query.Query}
-		agent.query(ctx, URL, session, shodanRequest, results)
+		agent.query(ctx, URL, session, shodanRequest, results, query.Limit)
 	}()
 
 	return results, nil
@@ -50,7 +50,7 @@ func (agent *Agent) queryURL(ctx context.Context, session *sources.Session, URL 
 	return session.Do(request, agent.Name())
 }
 
-func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, shodanRequest *ShodanRequest, results chan sources.Result) {
+func (agent *Agent) query(ctx context.Context, URL string, session *sources.Session, shodanRequest *ShodanRequest, results chan sources.Result, limit int) {
 	var query string
 	if iputil.IsIP(shodanRequest.Query) {
 		if iputil.IsIPv4(shodanRequest.Query) {
@@ -66,6 +66,7 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
 		return
 	}
+	numberOfResults := 0
 	for ip := range ipChan {
 		if ctx.Err() != nil {
 			return
@@ -102,6 +103,11 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 				if !sources.SendResult(ctx, results, result) {
 					return
 				}
+			}
+			// the rows of one port differ only in the hostname, count them once
+			numberOfResults++
+			if sources.LimitReached(limit, numberOfResults) {
+				return
 			}
 		}
 	}
