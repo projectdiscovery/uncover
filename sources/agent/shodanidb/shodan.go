@@ -95,6 +95,7 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		result.Raw, _ = json.Marshal(shodanResponse)
 		for _, port := range shodanResponse.Ports {
 			result.Port = port
+			result.Host = ""
 			if !sources.SendResult(ctx, results, result) {
 				return
 			}

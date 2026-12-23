@@ -60,7 +60,12 @@ func TestQueryStopsAtTheLimit(t *testing.T) {
 func TestQueryCountsAPortWithHostnamesOnce(t *testing.T) {
 	results, _ := queryAll(t, &sources.Query{Query: "192.0.2.1", Limit: 2})
 	require.Len(t, ports(results), 2)
-	require.Len(t, results, 6, "one row without a hostname and one per hostname")
+	var rows []string
+	for _, result := range results {
+		rows = append(rows, fmt.Sprintf("%d %s", result.Port, result.Host))
+	}
+	require.Equal(t, []string{"80 ", "80 a.example", "80 b.example", "443 ", "443 a.example", "443 b.example"}, rows,
+		"one row without a hostname and one per hostname")
 }
 
 func TestQueryWithNoLimitReturnsTheWholeRange(t *testing.T) {
