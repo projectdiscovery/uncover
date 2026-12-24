@@ -67,6 +67,12 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
 		return
 	}
+	// an IPv4-mapped range (::ffff:a.b.c.d/n) is walked as the IPv4 range it holds
+	if ip4 := network.IP.To4(); ip4 != nil {
+		if ones, bits := network.Mask.Size(); bits == 128 && ones >= 96 {
+			network = &net.IPNet{IP: ip4, Mask: net.CIDRMask(ones-96, 32)}
+		}
+	}
 	firstIP, lastIP, err := mapcidr.AddressRange(network)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})

@@ -70,3 +70,17 @@ func TestQueryWhenEveryRequestFailsStopsAtTheEndOfTheRange(t *testing.T) {
 		}
 	}
 }
+
+// An IPv4-mapped range passes the query guard and holds IPv4 addresses.
+func TestQueryWalksAnIPv4MappedRange(t *testing.T) {
+	session, err := sources.NewSession(&sources.Keys{}, 0, 5, 0, []string{"shodan-idb"}, time.Second, "")
+	require.NoError(t, err)
+	tr := &failingTransport{}
+	session.Client.HTTPClient.Transport = tr
+
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: "::ffff:192.0.2.0/126"})
+	require.NoError(t, err)
+	for range ch {
+	}
+	require.EqualValues(t, 4, atomic.LoadInt32(&tr.requests))
+}
