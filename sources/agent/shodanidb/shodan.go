@@ -8,6 +8,7 @@ import (
 	"net/url"
 
 	"errors"
+	"net"
 
 	"github.com/projectdiscovery/mapcidr"
 	"github.com/projectdiscovery/uncover/sources"
@@ -61,17 +62,22 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 	} else {
 		query = shodanRequest.Query
 	}
-	ipChan, err := mapcidr.IPAddressesAsStream(query)
+	_, network, err := net.ParseCIDR(query)
+	if err != nil {
+		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
+		return
+	}
+	firstIP, lastIP, err := mapcidr.AddressRange(network)
 	if err != nil {
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
 		return
 	}
 	numberOfResults := 0
-	for ip := range ipChan {
+	for ip, done := firstIP, false; !done; ip, done = mapcidr.GetNextIP(ip), ip.Equal(lastIP) {
 		if ctx.Err() != nil {
 			return
 		}
-		resp, err := agent.queryURL(ctx, session, URL, &ShodanRequest{Query: ip})
+		resp, err := agent.queryURL(ctx, session, URL, &ShodanRequest{Query: ip.String()})
 		if err != nil {
 			if !sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err}) {
 				return
