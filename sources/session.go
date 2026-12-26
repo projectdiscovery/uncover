@@ -9,6 +9,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -190,7 +193,8 @@ func (s *Session) Do(request *retryablehttp.Request, source string) (*http.Respo
 	request.Close = true
 	resp, err := s.Client.Do(request)
 	if err != nil {
-		return nil, err
+		// a failed request names its URL, API key included
+		return nil, redactRequestError(request, err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		// no caller reads the body of a failed response and none closed it,
@@ -235,4 +239,192 @@ func redactedRequestURL(request *retryablehttp.Request) string {
 	}
 	parsed.RawQuery = query.Encode()
 	return parsed.String()
+}
+
+// redactedError is an error whose message has the request's credential query
+// values masked. Timeout and Temporary are forwarded, but not Unwrap, which
+// would hand out the original message.
+type redactedError struct {
+	msg string
+	err error
+}
+
+func (e *redactedError) Error() string { return e.msg }
+
+func (e *redactedError) Timeout() bool {
+	var t interface{ Timeout() bool }
+	return errors.As(e.err, &t) && t.Timeout()
+}
+
+func (e *redactedError) Temporary() bool {
+	var t interface{ Temporary() bool }
+	return errors.As(e.err, &t) && t.Temporary()
+}
+
+// queryParamInText matches one query parameter inside the text of an error,
+// with its name and its whole value. The value may hold an apostrophe, which
+// a query allows, so only a quote, a space or a query separator ends it.
+var queryParamInText = regexp.MustCompile(`[?&;]([^=?&;#\s"<>]+)=([^&;#\s"<>]*)`)
+
+// redactRequestError masks the values of credential-named query parameters
+// in err's message. A transport error such as a timeout or a refused
+// connection prints the whole request URL, raw in retryablehttp's wrapper and
+// Go-quoted in net/http's url.Error. Each form of the request URL is replaced
+// whole by a copy with those values masked, using the URL's own query
+// boundaries, so a value holding a semicolon, a space, a quote or an angle
+// bracket is masked in full, and the address, the port and the rest of the
+// message stay readable. A last pass masks any other rendering of a
+// credential parameter that is still left in the text.
+func redactRequestError(request *retryablehttp.Request, err error) error {
+	if err == nil {
+		return err
+	}
+	msg := err.Error()
+	redacted := applySpans(msg, urlSpans(msg, append(requestURLForms(request), errorURLForms(err)...)))
+	redacted = queryParamInText.ReplaceAllStringFunc(redacted, func(match string) string {
+		name, value, _ := strings.Cut(match[1:], "=")
+		if value == "" || value == "xxxxx" || !isCredentialParam(name) {
+			return match
+		}
+		return match[:1] + name + "=xxxxx"
+	})
+	if redacted == msg {
+		return err
+	}
+	return &redactedError{msg: redacted, err: err}
+}
+
+// span is a part of an error message and the text that replaces it.
+type span struct {
+	start, end int
+	text       string
+}
+
+// urlSpans finds, in the original message, every Go-quoted string, as net/http
+// prints a URL in url.Error and in a redirect's parse error, that holds a URL
+// with a credential value, and every raw occurrence of the given URL forms,
+// each with its masked replacement. A quoted string covers a redirect target
+// that appears only in the text of an error, such as a Location that failed
+// to parse.
+func urlSpans(msg string, forms []string) []span {
+	var spans []span
+	add := func(needle, text string) {
+		for from := 0; ; {
+			i := strings.Index(msg[from:], needle)
+			if i < 0 {
+				return
+			}
+			start := from + i
+			spans = append(spans, span{start, start + len(needle), text})
+			from = start + len(needle)
+		}
+	}
+	// Each known URL is looked up as written and as %q prints it, which keeps
+	// the scan linear in the message: net/http quotes a redirect target, and
+	// a server controls how many quotes that text holds.
+	for _, raw := range forms {
+		masked := maskCredentialQuery(raw)
+		if raw == "" || masked == raw {
+			continue
+		}
+		add(strconv.Quote(raw), strconv.Quote(masked))
+		add(raw, masked)
+	}
+	return spans
+}
+
+// applySpans replaces non-overlapping spans of msg in one pass. Where spans
+// overlap, the one that starts first wins, and of those the longest, so a URL
+// that is a prefix of another never cuts the longer one short.
+func applySpans(msg string, spans []span) string {
+	if len(spans) == 0 {
+		return msg
+	}
+	sort.Slice(spans, func(i, j int) bool {
+		if spans[i].start != spans[j].start {
+			return spans[i].start < spans[j].start
+		}
+		return spans[i].end > spans[j].end
+	})
+	var b strings.Builder
+	last := 0
+	for _, sp := range spans {
+		if sp.start < last {
+			continue
+		}
+		b.WriteString(msg[last:sp.start])
+		b.WriteString(sp.text)
+		last = sp.end
+	}
+	b.WriteString(msg[last:])
+	return b.String()
+}
+
+// requestURLForms returns the request URL as retryablehttp and net/http
+// print it.
+func requestURLForms(request *retryablehttp.Request) []string {
+	if request == nil {
+		return nil
+	}
+	var forms []string
+	if request.URL != nil {
+		forms = append(forms, request.String())
+	}
+	if request.Request != nil && request.Request.URL != nil {
+		forms = append(forms, request.Request.URL.String(), request.Request.URL.Redacted())
+	}
+	return forms
+}
+
+// errorURLForms returns the URL of each url.Error in err's chain. After a
+// redirect, net/http reports the redirect target there, not the request URL.
+func errorURLForms(err error) []string {
+	var forms []string
+	for ; err != nil; err = errors.Unwrap(err) {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			forms = append(forms, urlErr.URL)
+			err = urlErr
+		}
+	}
+	return forms
+}
+
+// maskCredentialQuery masks, in a URL string, the values of credential-named
+// query parameters. Parameters are split on "&" only, as net/url does, so a
+// value is masked up to the next parameter or the fragment.
+func maskCredentialQuery(raw string) string {
+	q := strings.IndexByte(raw, '?')
+	if q < 0 {
+		return raw
+	}
+	end := len(raw)
+	if h := strings.IndexByte(raw[q:], '#'); h >= 0 {
+		end = q + h
+	}
+	pairs := strings.Split(raw[q+1:end], "&")
+	changed := false
+	for i, pair := range pairs {
+		name, value, ok := strings.Cut(pair, "=")
+		if !ok || value == "" || !isCredentialParam(name) {
+			continue
+		}
+		pairs[i] = name + "=xxxxx"
+		changed = true
+	}
+	if !changed {
+		return raw
+	}
+	return raw[:q+1] + strings.Join(pairs, "&") + raw[end:]
+}
+
+// isCredentialParam reports whether a query parameter name, as it appears in
+// a URL, decodes to one of credentialQueryParams.
+func isCredentialParam(name string) bool {
+	decoded, err := url.QueryUnescape(name)
+	if err != nil {
+		decoded = name
+	}
+	_, ok := credentialQueryParams[strings.ToLower(decoded)]
+	return ok
 }
