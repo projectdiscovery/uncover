@@ -23,6 +23,12 @@ const (
 	PageMaxLimit       = 100
 )
 
+var (
+	openPortIPPortsURL = OpenPortIPPortsURL
+	domainsURL         = DomainsURL
+	protocolURL        = ProtocolURL
+)
+
 type DriftnetRequest struct {
 	Query       string
 	ResultLimit int
@@ -68,31 +74,20 @@ func (agent *Agent) querySearchTerm(ctx context.Context, session *sources.Sessio
 	totalReportedResults := 0
 
 ENDPOINT_LOOP:
-	for _, apiEndpoint := range []string{ProtocolURL, DomainsURL} {
+	for _, apiEndpoint := range []string{protocolURL, domainsURL} {
 		for currentPage := 0; currentPage < PageMaxLimit; currentPage++ {
 			if ctx.Err() != nil {
 				return
 			}
 			driftnetRequest.Page = currentPage
 
-			resp, queryError := agent.queryURL(ctx, session, apiEndpoint, driftnetRequest)
-
-			if queryError != nil {
-				if resp != nil && resp.StatusCode == http.StatusNoContent {
-					continue ENDPOINT_LOOP
-				}
-
-				sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: queryError})
-				return
-			}
-			defer func() {
-				_ = resp.Body.Close()
-			}()
-
-			driftnetResponse := &DriftnetAPIPaginatedResponse{}
-			if err := json.NewDecoder(resp.Body).Decode(driftnetResponse); err != nil {
+			driftnetResponse, noContent, err := agent.fetchSearchPage(ctx, session, apiEndpoint, driftnetRequest)
+			if err != nil {
 				sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
 				return
+			}
+			if noContent {
+				continue ENDPOINT_LOOP
 			}
 
 			for _, result := range driftnetResponse.Results {
@@ -174,24 +169,13 @@ func (agent *Agent) queryIPCIDR(ctx context.Context, session *sources.Session, d
 		}
 		driftnetRequest.Query = requestCIDR.String()
 
-		resp, queryError := agent.queryURL(ctx, session, OpenPortIPPortsURL, driftnetRequest)
-
-		if queryError != nil {
-			if resp != nil && resp.StatusCode == http.StatusNoContent {
-				continue
-			}
-
-			sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: queryError})
-			return
-		}
-		defer func() {
-			_ = resp.Body.Close()
-		}()
-
-		driftnetResponse := &DriftnetAPIOpenIPPortResponse{}
-		if err := json.NewDecoder(resp.Body).Decode(driftnetResponse); err != nil {
+		driftnetResponse, noContent, err := agent.fetchIPCIDR(ctx, session, driftnetRequest)
+		if err != nil {
 			sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
 			return
+		}
+		if noContent {
+			continue
 		}
 
 		for ip, portsResponse := range driftnetResponse.Values {
@@ -212,6 +196,48 @@ func (agent *Agent) queryIPCIDR(ctx context.Context, session *sources.Session, d
 			}
 		}
 	}
+}
+
+func (agent *Agent) fetchSearchPage(ctx context.Context, session *sources.Session, apiEndpoint string, driftnetRequest *DriftnetRequest) (*DriftnetAPIPaginatedResponse, bool, error) {
+	resp, queryError := agent.queryURL(ctx, session, apiEndpoint, driftnetRequest)
+	if resp != nil && resp.Body != nil {
+		defer func() {
+			_ = resp.Body.Close()
+		}()
+	}
+	if queryError != nil {
+		if resp != nil && resp.StatusCode == http.StatusNoContent {
+			return nil, true, nil
+		}
+		return nil, false, queryError
+	}
+
+	driftnetResponse := &DriftnetAPIPaginatedResponse{}
+	if err := json.NewDecoder(resp.Body).Decode(driftnetResponse); err != nil {
+		return nil, false, err
+	}
+	return driftnetResponse, false, nil
+}
+
+func (agent *Agent) fetchIPCIDR(ctx context.Context, session *sources.Session, driftnetRequest *DriftnetRequest) (*DriftnetAPIOpenIPPortResponse, bool, error) {
+	resp, queryError := agent.queryURL(ctx, session, openPortIPPortsURL, driftnetRequest)
+	if resp != nil && resp.Body != nil {
+		defer func() {
+			_ = resp.Body.Close()
+		}()
+	}
+	if queryError != nil {
+		if resp != nil && resp.StatusCode == http.StatusNoContent {
+			return nil, true, nil
+		}
+		return nil, false, queryError
+	}
+
+	driftnetResponse := &DriftnetAPIOpenIPPortResponse{}
+	if err := json.NewDecoder(resp.Body).Decode(driftnetResponse); err != nil {
+		return nil, false, err
+	}
+	return driftnetResponse, false, nil
 }
 
 func (agent *Agent) queryURL(ctx context.Context, session *sources.Session, URL string, driftnetRequest *DriftnetRequest) (*http.Response, error) {
