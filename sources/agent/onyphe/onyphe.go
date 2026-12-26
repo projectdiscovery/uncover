@@ -102,10 +102,12 @@ func (agent *Agent) query(ctx context.Context, session *sources.Session, onypheR
 		rows = rows[:remaining]
 	}
 	for _, result := range rows {
+		raw, _ := json.Marshal(result.Raw)
 		if !sources.SendResult(ctx, results, sources.Result{
 			Source: agent.Name(),
 			IP:     result.IP,
 			Port:   result.Port,
+			Raw:    raw,
 		}) {
 			return &apiResponse
 		}
