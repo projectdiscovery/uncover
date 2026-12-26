@@ -230,3 +230,95 @@ func TestQuerySearchTermClosesBodyOnDecodeError(t *testing.T) {
 	require.Equal(t, int64(1), tracker.closed.Load())
 	require.Equal(t, int64(0), tracker.open.Load())
 }
+
+func TestQuerySearchTermHandlesNoContent(t *testing.T) {
+	restoreURLs(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/protocols":
+			w.WriteHeader(http.StatusNoContent)
+		case "/domains":
+			w.Header().Set("Content-Type", "application/json")
+			payload := DriftnetAPIPaginatedResponse{
+				Results: []DriftnetAPIResult{
+					makePaginatedItem("192.0.2.3", "80", "c.example"),
+				},
+			}
+			require.NoError(t, json.NewEncoder(w).Encode(payload))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	protocolURL = srv.URL + "/protocols?from=%s&most_recent=true&%s"
+	domainsURL = srv.URL + "/domains?from=%s&most_recent=true&%s"
+
+	tracker := &bodyTracker{base: srv.Client().Transport}
+	session := newTestSession(t, tracker)
+
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{
+		Query: "example",
+		Limit: 10,
+	})
+	require.NoError(t, err)
+
+	var count int
+	for res := range ch {
+		require.NoError(t, res.Error)
+		count++
+	}
+
+	require.Equal(t, 1, count)
+	require.Equal(t, int64(2), tracker.requests.Load())
+	require.Equal(t, int64(2), tracker.closed.Load())
+	require.Equal(t, int64(0), tracker.open.Load())
+	require.Equal(t, int64(1), tracker.maxOpen.Load())
+}
+
+func TestQueryIPCIDRHandlesNoContent(t *testing.T) {
+	restoreURLs(t)
+
+	var hits atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/ipports", r.URL.Path)
+		if hits.Add(1) == 1 {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		payload := DriftnetAPIOpenIPPortResponse{
+			Values: DriftnetAPIIPSummary{
+				"192.0.2.1": {
+					Values: DriftnetAPIPortCount{443: 1},
+				},
+			},
+		}
+		require.NoError(t, json.NewEncoder(w).Encode(payload))
+	}))
+	t.Cleanup(srv.Close)
+
+	openPortIPPortsURL = srv.URL + "/ipports?from=%s&ip=%s"
+
+	tracker := &bodyTracker{base: srv.Client().Transport}
+	session := newTestSession(t, tracker)
+
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{
+		Query: "192.0.2.0/21",
+		Limit: 100,
+	})
+	require.NoError(t, err)
+
+	var count int
+	for res := range ch {
+		require.NoError(t, res.Error)
+		count++
+	}
+
+	require.Equal(t, 1, count)
+	require.Equal(t, int64(2), tracker.requests.Load())
+	require.Equal(t, int64(2), tracker.closed.Load())
+	require.Equal(t, int64(0), tracker.open.Load())
+	require.Equal(t, int64(1), tracker.maxOpen.Load())
+}
