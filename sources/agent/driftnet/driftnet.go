@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -21,6 +22,12 @@ const (
 	DomainsURL         = "https://api.driftnet.io/v1/scan/domains?from=%s&most_recent=true&%s"
 	ProtocolURL        = "https://api.driftnet.io/v1/scan/protocols?from=%s&most_recent=true&%s"
 	PageMaxLimit       = 100
+)
+
+var (
+	openPortIPPortsURL = OpenPortIPPortsURL
+	domainsURL         = DomainsURL
+	protocolURL        = ProtocolURL
 )
 
 type DriftnetRequest struct {
@@ -68,31 +75,20 @@ func (agent *Agent) querySearchTerm(ctx context.Context, session *sources.Sessio
 	totalReportedResults := 0
 
 ENDPOINT_LOOP:
-	for _, apiEndpoint := range []string{ProtocolURL, DomainsURL} {
+	for _, apiEndpoint := range []string{protocolURL, domainsURL} {
 		for currentPage := 0; currentPage < PageMaxLimit; currentPage++ {
 			if ctx.Err() != nil {
 				return
 			}
 			driftnetRequest.Page = currentPage
 
-			resp, queryError := agent.queryURL(ctx, session, apiEndpoint, driftnetRequest)
-
-			if queryError != nil {
-				if resp != nil && resp.StatusCode == http.StatusNoContent {
-					continue ENDPOINT_LOOP
-				}
-
-				sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: queryError})
-				return
-			}
-			defer func() {
-				_ = resp.Body.Close()
-			}()
-
-			driftnetResponse := &DriftnetAPIPaginatedResponse{}
-			if err := json.NewDecoder(resp.Body).Decode(driftnetResponse); err != nil {
+			driftnetResponse, noContent, err := agent.fetchSearchPage(ctx, session, apiEndpoint, driftnetRequest)
+			if err != nil {
 				sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
 				return
+			}
+			if noContent {
+				continue ENDPOINT_LOOP
 			}
 
 			for _, result := range driftnetResponse.Results {
@@ -174,24 +170,13 @@ func (agent *Agent) queryIPCIDR(ctx context.Context, session *sources.Session, d
 		}
 		driftnetRequest.Query = requestCIDR.String()
 
-		resp, queryError := agent.queryURL(ctx, session, OpenPortIPPortsURL, driftnetRequest)
-
-		if queryError != nil {
-			if resp != nil && resp.StatusCode == http.StatusNoContent {
-				continue
-			}
-
-			sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: queryError})
-			return
-		}
-		defer func() {
-			_ = resp.Body.Close()
-		}()
-
-		driftnetResponse := &DriftnetAPIOpenIPPortResponse{}
-		if err := json.NewDecoder(resp.Body).Decode(driftnetResponse); err != nil {
+		driftnetResponse, noContent, err := agent.fetchIPCIDR(ctx, session, driftnetRequest)
+		if err != nil {
 			sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
 			return
+		}
+		if noContent {
+			continue
 		}
 
 		for ip, portsResponse := range driftnetResponse.Values {
@@ -214,6 +199,64 @@ func (agent *Agent) queryIPCIDR(ctx context.Context, session *sources.Session, d
 	}
 }
 
+func (agent *Agent) fetchSearchPage(ctx context.Context, session *sources.Session, apiEndpoint string, driftnetRequest *DriftnetRequest) (*DriftnetAPIPaginatedResponse, bool, error) {
+	resp, queryError := agent.queryURL(ctx, session, apiEndpoint, driftnetRequest)
+	if resp != nil && resp.Body != nil {
+		defer func() {
+			_ = resp.Body.Close()
+		}()
+	}
+	if queryError != nil {
+		if resp != nil && resp.StatusCode == http.StatusNoContent {
+			return nil, true, nil
+		}
+		return nil, false, queryError
+	}
+	if resp.StatusCode == http.StatusNoContent {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return nil, true, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return nil, false, fmt.Errorf("unexpected status code %d received from %s", resp.StatusCode, agent.Name())
+	}
+
+	driftnetResponse := &DriftnetAPIPaginatedResponse{}
+	if err := json.NewDecoder(resp.Body).Decode(driftnetResponse); err != nil {
+		return nil, false, err
+	}
+	return driftnetResponse, false, nil
+}
+
+func (agent *Agent) fetchIPCIDR(ctx context.Context, session *sources.Session, driftnetRequest *DriftnetRequest) (*DriftnetAPIOpenIPPortResponse, bool, error) {
+	resp, queryError := agent.queryURL(ctx, session, openPortIPPortsURL, driftnetRequest)
+	if resp != nil && resp.Body != nil {
+		defer func() {
+			_ = resp.Body.Close()
+		}()
+	}
+	if queryError != nil {
+		if resp != nil && resp.StatusCode == http.StatusNoContent {
+			return nil, true, nil
+		}
+		return nil, false, queryError
+	}
+	if resp.StatusCode == http.StatusNoContent {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return nil, true, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return nil, false, fmt.Errorf("unexpected status code %d received from %s", resp.StatusCode, agent.Name())
+	}
+
+	driftnetResponse := &DriftnetAPIOpenIPPortResponse{}
+	if err := json.NewDecoder(resp.Body).Decode(driftnetResponse); err != nil {
+		return nil, false, err
+	}
+	return driftnetResponse, false, nil
+}
+
 func (agent *Agent) queryURL(ctx context.Context, session *sources.Session, URL string, driftnetRequest *DriftnetRequest) (*http.Response, error) {
 	apiURL := fmt.Sprintf(URL, url.QueryEscape(driftnetRequest.From), processQuery(driftnetRequest.Query))
 
@@ -228,7 +271,11 @@ func (agent *Agent) queryURL(ctx context.Context, session *sources.Session, URL 
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Authorization", `Bearer `+session.Keys.DriftnetToken)
-	return session.Do(request, agent.Name())
+	if err := session.RateLimits.Take(agent.Name()); err != nil {
+		return nil, err
+	}
+	request.Close = true
+	return session.Client.Do(request)
 }
 
 func processQuery(input string) string {
