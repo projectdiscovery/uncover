@@ -27,6 +27,16 @@ func TestSearchWindowCoversAYear(t *testing.T) {
 	}
 }
 
+// Midnight on 2027-09-05 doesn't exist in Santiago, the clocks skip that hour.
+func TestSearchWindowIgnoresClockChanges(t *testing.T) {
+	santiago, err := time.LoadLocation("America/Santiago")
+	require.NoError(t, err)
+
+	start, end := searchWindow(time.Date(2028, time.September, 4, 0, 30, 0, 0, santiago))
+	require.Equal(t, "2027-09-05", start)
+	require.Equal(t, "2028-09-04", end)
+}
+
 func TestBuildURLSearchesAYear(t *testing.T) {
 	u, err := url.Parse((&Request{Query: "x", Page: 1, PageSize: Size}).buildURL("k"))
 	require.NoError(t, err)

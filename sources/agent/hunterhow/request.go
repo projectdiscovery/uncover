@@ -29,7 +29,10 @@ func (r *Request) buildURL(key string) string {
 
 // searchWindow returns the start and end date of a search, which covers the
 // year up to now. Both are required by the API. The extra day keeps the range
-// as long as a calendar year, January 1 to December 31.
+// as long as a calendar year, January 1 to December 31. The dates are computed
+// in UTC, where no clock change can move them.
 func searchWindow(now time.Time) (string, string) {
-	return now.AddDate(-1, 0, 1).Format(time.DateOnly), now.Format(time.DateOnly)
+	year, month, day := now.Date()
+	today := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	return today.AddDate(-1, 0, 1).Format(time.DateOnly), today.Format(time.DateOnly)
 }
