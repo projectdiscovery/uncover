@@ -15,6 +15,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestNewRunner_NilOptions(t *testing.T) {
+	r, err := NewRunner(nil)
+	require.Nil(t, r)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "options cannot be nil")
+}
+
 func TestValidateOptions_CheckCredits(t *testing.T) {
 	// Standard mode without query should fail validation
 	opts := &Options{

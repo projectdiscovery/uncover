@@ -105,6 +105,13 @@ func TestExecuteRelaysResults(t *testing.T) {
 	}
 }
 
+func TestNew_NilOptions(t *testing.T) {
+	s, err := New(nil)
+	require.Nil(t, s)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "options cannot be nil")
+}
+
 func TestAllBalanceAgents(t *testing.T) {
 	agents := AllBalanceAgents()
 	require.NotEmpty(t, agents)

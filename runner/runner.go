@@ -27,6 +27,9 @@ type Runner struct {
 // the configuration options, configuring sources, reading lists
 // and setting up loggers, etc.
 func NewRunner(options *Options) (*Runner, error) {
+	if options == nil {
+		return nil, errkit.New("options cannot be nil")
+	}
 	runner := &Runner{options: options}
 	appendAllQueries(options)
 
