@@ -4,9 +4,13 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/projectdiscovery/gologger"
+	"github.com/projectdiscovery/gologger/levels"
+	"github.com/projectdiscovery/gologger/writer"
 	"github.com/projectdiscovery/uncover/sources"
 	"github.com/stretchr/testify/require"
 )
@@ -184,4 +188,29 @@ var providerEnvVars = []string{
 	"ONYPHE_API_KEY",
 	"GREYNOISE_API_KEY",
 	"NERDYDATA_API_KEY",
+}
+
+type keyedAgent struct{ resultAgent }
+
+func (a *keyedAgent) Name() string { return "shodan" }
+
+type logWriter struct{ strings.Builder }
+
+func (w *logWriter) Write(data []byte, _ levels.Level) { w.Builder.Write(data) }
+
+func TestExecuteReportsMissingKeys(t *testing.T) {
+	logs := &logWriter{}
+	gologger.DefaultLogger.SetWriter(logs)
+	t.Cleanup(func() { gologger.DefaultLogger.SetWriter(writer.NewCLI()) })
+
+	source := make(chan sources.Result)
+	close(source)
+	service := serviceWithResults(source)
+	service.Agents = append(service.Agents, &keyedAgent{})
+	results, err := service.Execute(context.Background())
+	require.NoError(t, err)
+	for range results {
+	}
+	require.Contains(t, logs.String(), "shodan agent given but keys not found")
+	require.NotContains(t, logs.String(), "%!")
 }
