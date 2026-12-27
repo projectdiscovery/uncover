@@ -14,11 +14,7 @@ type Request struct {
 }
 
 func (r *Request) buildURL(key string) string {
-	timeFormat := "2006-01-02"
-	now := time.Now()
-	firstDay := time.Date(now.Year(), time.January, 1, 0, 0, 0, 0, now.Location())
-	startTimeStr := firstDay.Format(timeFormat)
-	endTimeStr := now.Format(timeFormat)
+	startTimeStr, endTimeStr := searchWindow(time.Now())
 
 	queryStr := baseURL +
 		baseEndpoint + "?api-key=" + key +
@@ -29,4 +25,11 @@ func (r *Request) buildURL(key string) string {
 		"&page=" + strconv.Itoa(r.Page)
 
 	return queryStr
+}
+
+// searchWindow returns the start and end date of a search, which covers the
+// year up to now. Both are required by the API. The extra day keeps the range
+// as long as a calendar year, January 1 to December 31.
+func searchWindow(now time.Time) (string, string) {
+	return now.AddDate(-1, 0, 1).Format(time.DateOnly), now.Format(time.DateOnly)
 }
