@@ -214,3 +214,76 @@ func TestExecuteReportsMissingKeys(t *testing.T) {
 	require.Contains(t, logs.String(), "shodan agent given but keys not found")
 	require.NotContains(t, logs.String(), "%!")
 }
+
+// failingAgent cannot start: its query is refused before any result is read.
+type failingAgent struct{ err error }
+
+func (a *failingAgent) Name() string { return "shodan-idb" }
+
+func (a *failingAgent) Query(context.Context, *sources.Session, *sources.Query) (chan sources.Result, error) {
+	return nil, a.err
+}
+
+// errorResultAgent answers with one result that carries the failure instead of
+// data, which is how a source reports a refused or unreachable request.
+type errorResultAgent struct{ err error }
+
+func (a *errorResultAgent) Name() string { return "shodan-idb" }
+
+func (a *errorResultAgent) Query(context.Context, *sources.Session, *sources.Query) (chan sources.Result, error) {
+	ch := make(chan sources.Result, 1)
+	ch <- sources.Result{Source: a.Name(), Error: a.err}
+	close(ch)
+	return ch, nil
+}
+
+func serviceWithAgents(agents ...sources.Agent) *Service {
+	return &Service{
+		Options:  &Options{Agents: []string{"shodan-idb"}, Queries: []string{"test"}},
+		Agents:   agents,
+		Session:  &sources.Session{},
+		Provider: &sources.Provider{},
+	}
+}
+
+// A run where the only source failed delivered nothing, and the caller has to be
+// able to tell that from a run that found nothing.
+func TestExecuteWithCallbackReportsASourceThatCouldNotStart(t *testing.T) {
+	cause := fmt.Errorf("dial tcp 127.0.0.1:1: connect: connection refused")
+	service := serviceWithAgents(&failingAgent{err: cause})
+	err := service.ExecuteWithCallback(context.Background(), func(sources.Result) {})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "no results")
+	require.ErrorIs(t, err, cause)
+}
+
+// A source that answers with an error result is the same case as one that could
+// not start: nothing was delivered.
+func TestExecuteWithCallbackReportsAnErrorResult(t *testing.T) {
+	cause := fmt.Errorf("unknown query field \"app\"")
+	service := serviceWithAgents(&errorResultAgent{err: cause})
+	err := service.ExecuteWithCallback(context.Background(), func(sources.Result) {})
+	require.Error(t, err)
+	require.ErrorIs(t, err, cause)
+}
+
+// One source answering is enough: a partial run delivered, and the failures are
+// logged per source.
+func TestExecuteWithCallbackSucceedsWhenOneSourceDelivered(t *testing.T) {
+	results := make(chan sources.Result, 1)
+	results <- sources.Result{Source: "shodan-idb", IP: "1.1.1.1", Port: 443}
+	close(results)
+	service := serviceWithAgents(&resultAgent{results: results}, &failingAgent{err: fmt.Errorf("refused")})
+	var got []sources.Result
+	err := service.ExecuteWithCallback(context.Background(), func(r sources.Result) { got = append(got, r) })
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+}
+
+// Nothing failed and nothing was found is a successful empty run.
+func TestExecuteWithCallbackSucceedsWhenNothingFailed(t *testing.T) {
+	empty := make(chan sources.Result)
+	close(empty)
+	service := serviceWithAgents(&resultAgent{results: empty})
+	require.NoError(t, service.ExecuteWithCallback(context.Background(), func(sources.Result) {}))
+}

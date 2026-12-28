@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -308,4 +309,20 @@ func TestRunner_CheckCredits_JSONSingleLine(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A run that delivered nothing because every source failed has to say so where
+// -silent cannot hide it. gologger drops every level above Silent in silent mode,
+// so the reason goes to stderr, which a pipeline reading results on stdout does
+// not see.
+func TestReportRunFailureWritesTheReasonToStderr(t *testing.T) {
+	var buf bytes.Buffer
+	reportRunFailure(&buf, errors.New("no results: 1 source(s) failed: dial tcp 127.0.0.1:1: connect: connection refused"))
+	require.Contains(t, buf.String(), "[WRN] no results: 1 source(s) failed")
+	require.Contains(t, buf.String(), "connection refused")
+
+	// A successful run says nothing.
+	buf.Reset()
+	reportRunFailure(&buf, nil)
+	require.Empty(t, buf.String())
 }

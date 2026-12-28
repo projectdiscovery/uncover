@@ -2,6 +2,8 @@ package uncover
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -124,16 +126,49 @@ func New(opts *Options) (*Service, error) {
 	return s, nil
 }
 
+// runFailures is what went wrong before a result could be read: a source that
+// could not start, or one whose query was refused. They are collected so a run
+// that delivered nothing can say why.
+type runFailures struct {
+	errs []error
+}
+
+func (f *runFailures) add(err error) {
+	if err != nil {
+		f.errs = append(f.errs, err)
+	}
+}
+
+// combine reports a run that delivered nothing while sources failed. A run that
+// delivered something stays successful: the sources that failed are logged one by
+// one, and a pipeline that got results has no reason to fail.
+func (f *runFailures) combine(delivered int, resultErrs []error) error {
+	if delivered > 0 {
+		return nil
+	}
+	errs := append(append([]error{}, f.errs...), resultErrs...)
+	if len(errs) == 0 {
+		return nil
+	}
+	return fmt.Errorf("no results: %d source(s) failed: %w", len(errs), errors.Join(errs...))
+}
+
 func (s *Service) Execute(ctx context.Context) (<-chan sources.Result, error) {
+	ch, _, err := s.execute(ctx)
+	return ch, err
+}
+
+func (s *Service) execute(ctx context.Context) (<-chan sources.Result, *runFailures, error) {
+	failures := &runFailures{}
 	// unlikely but as a precaution to handle random panics check all types
 	if err := s.nilCheck(); err != nil {
-		return nil, err
+		return nil, failures, err
 	}
 	switch {
 	case len(s.Agents) == 0:
-		return nil, errkit.New("no agent/source specified")
+		return nil, failures, errkit.New("no agent/source specified")
 	case !s.hasAnyAnonymousProvider() && !s.Provider.HasKeys():
-		return nil, errkit.Newf("agents %v requires keys but no keys were found", s.Options.Agents)
+		return nil, failures, errkit.Newf("agents %v requires keys but no keys were found", s.Options.Agents)
 	}
 
 	megaChan := make(chan sources.Result, DefaultChannelBuffSize)
@@ -145,6 +180,7 @@ func (s *Service) Execute(ctx context.Context) (<-chan sources.Result, error) {
 			keys := s.Provider.GetKeys()
 			if keys.Empty() && !isAnonymousAgent(agent.Name()) {
 				gologger.Error().Msgf("%s agent given but keys not found", agent.Name())
+				failures.add(errkit.Newf("%s agent given but keys not found", agent.Name()))
 				continue agentLabel
 			}
 			ch, err := agent.Query(ctx, s.Session, &sources.Query{
@@ -153,6 +189,7 @@ func (s *Service) Execute(ctx context.Context) (<-chan sources.Result, error) {
 			})
 			if err != nil {
 				gologger.Error().Msgf("%s\n", err)
+				failures.add(err)
 				continue agentLabel
 			}
 			wg.Add(1)
@@ -182,25 +219,32 @@ func (s *Service) Execute(ctx context.Context) (<-chan sources.Result, error) {
 		defer close(megaChan)
 	}(wg, megaChan)
 
-	return megaChan, nil
+	return megaChan, failures, nil
 }
 
 // ExecuteWithWriters writes output to writer along with stdout
 func (s *Service) ExecuteWithCallback(ctx context.Context, callback func(result sources.Result)) error {
-	ch, err := s.Execute(ctx)
+	ch, failures, err := s.execute(ctx)
 	if err != nil {
 		return err
 	}
 	if callback == nil {
 		return errkit.New("result callback cannot be nil")
 	}
+	delivered := 0
+	var resultErrs []error
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case result, ok := <-ch:
 			if !ok {
-				return nil
+				return failures.combine(delivered, resultErrs)
+			}
+			if result.Error == nil {
+				delivered++
+			} else {
+				resultErrs = append(resultErrs, result.Error)
 			}
 			callback(result)
 		}

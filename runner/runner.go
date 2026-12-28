@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -131,7 +132,35 @@ func (r *Runner) Run(ctx context.Context) error {
 			}
 		}
 	}
-	return r.service.ExecuteWithCallback(ctx, resultCallback)
+	err := r.service.ExecuteWithCallback(ctx, resultCallback)
+	if err != nil {
+		reportRunFailure(os.Stderr, err)
+		return &ReportedError{Err: err}
+	}
+	return nil
+}
+
+// ReportedError is an error whose reason has already been written to stderr, so
+// the caller can exit non-zero without printing it a second time.
+type ReportedError struct{ Err error }
+
+func (e *ReportedError) Error() string { return e.Err.Error() }
+
+func (e *ReportedError) Unwrap() error { return e.Err }
+
+// reportRunFailure writes the reason a run delivered nothing to stderr, where
+// -silent cannot hide it.
+//
+// gologger drops every level above Silent in silent mode - measured, both
+// gologger.Error() and gologger.Warning() print nothing then, with or without a
+// label - so a run in which every source failed printed nothing at all and exited
+// 0, which a pipeline cannot tell from a run that found nothing. Results go to
+// stdout, so the line belongs on stderr and cannot be mistaken for one.
+func reportRunFailure(w io.Writer, err error) {
+	if err == nil {
+		return
+	}
+	fmt.Fprintf(w, "[WRN] %s\n", err)
 }
 
 // CheckCredits queries account remaining credits across configured search engine providers
