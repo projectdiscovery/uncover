@@ -145,7 +145,7 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) == 0 || req.URL == nil || via[0].URL == nil {
 		return nil
 	}
-	if isDomainOrSubdomain(req.URL.Hostname(), via[0].URL.Hostname()) {
+	if !isDowngraded(req, via) && isDomainOrSubdomain(req.URL.Hostname(), via[0].URL.Hostname()) {
 		return nil
 	}
 	for name := range req.Header {
@@ -156,6 +156,18 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
+func isDowngraded(req *http.Request, via []*http.Request) bool {
+	if strings.EqualFold(req.URL.Scheme, "https") {
+		return false
+	}
+	for _, hop := range via {
+		if hop.URL != nil && strings.EqualFold(hop.URL.Scheme, "https") {
+			return true
+		}
+	}
+	return false
+}
+
 // isDomainOrSubdomain reports whether sub is parent or a subdomain of it. An
 // IP address has no subdomains.
 func isDomainOrSubdomain(sub, parent string) bool {
@@ -163,7 +175,7 @@ func isDomainOrSubdomain(sub, parent string) bool {
 	if sub == parent {
 		return true
 	}
-	if net.ParseIP(parent) != nil || net.ParseIP(sub) != nil {
+	if strings.ContainsAny(sub, ":%") || net.ParseIP(parent) != nil || net.ParseIP(sub) != nil {
 		return false
 	}
 	return strings.HasSuffix(sub, "."+parent)
