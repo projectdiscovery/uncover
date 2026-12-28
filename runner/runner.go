@@ -160,7 +160,8 @@ func reportRunFailure(w io.Writer, err error) {
 	if err == nil {
 		return
 	}
-	fmt.Fprintf(w, "[WRN] %s\n", err)
+	// Nothing better to do with a failure to write the reason itself.
+	_, _ = fmt.Fprintf(w, "[WRN] %s\n", err)
 }
 
 // CheckCredits queries account remaining credits across configured search engine providers
