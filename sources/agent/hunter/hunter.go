@@ -94,7 +94,14 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
 		return nil
 	}
-	if hunterResponse.Code == http.StatusOK && hunterResponse.Data.Total > 0 {
+	if hunterResponse.Code != http.StatusOK {
+		sources.SendResult(ctx, results, sources.Result{
+			Source: agent.Name(),
+			Error:  fmt.Errorf("API error (code %d): %s", hunterResponse.Code, hunterResponse.Msg),
+		})
+		return nil
+	}
+	if hunterResponse.Data.Total > 0 {
 		for _, hunterResult := range hunterResponse.Data.Arr {
 			result := sources.Result{Source: agent.Name()}
 			result.IP = hunterResult.IP
