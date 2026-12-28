@@ -145,7 +145,8 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) == 0 || req.URL == nil || via[0].URL == nil {
 		return nil
 	}
-	if isDomainOrSubdomain(req.URL.Hostname(), via[0].URL.Hostname()) {
+	downgraded := (strings.EqualFold(via[0].URL.Scheme, "https") || strings.EqualFold(via[len(via)-1].URL.Scheme, "https")) && !strings.EqualFold(req.URL.Scheme, "https")
+	if !downgraded && isDomainOrSubdomain(req.URL.Hostname(), via[0].URL.Hostname()) {
 		return nil
 	}
 	for name := range req.Header {
@@ -163,7 +164,7 @@ func isDomainOrSubdomain(sub, parent string) bool {
 	if sub == parent {
 		return true
 	}
-	if net.ParseIP(parent) != nil || net.ParseIP(sub) != nil {
+	if strings.ContainsAny(sub, ":%") || net.ParseIP(parent) != nil || net.ParseIP(sub) != nil {
 		return false
 	}
 	return strings.HasSuffix(sub, "."+parent)

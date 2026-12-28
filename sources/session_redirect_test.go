@@ -122,3 +122,58 @@ func TestCheckRedirectDropsNonCanonicalKeys(t *testing.T) {
 	require.Empty(t, next.Header[key])
 	require.Equal(t, "uncover", next.Header.Get("User-Agent"))
 }
+
+func TestCheckRedirectStripsHeadersOnHTTPSDowngrade(t *testing.T) {
+	newReq := func(raw string, headers map[string]string) *http.Request {
+		r, err := http.NewRequest(http.MethodGet, raw, nil)
+		require.NoError(t, err)
+		for k, v := range headers {
+			r.Header.Set(k, v)
+		}
+		return r
+	}
+
+	t.Run("same-host https to http strips api key and auth", func(t *testing.T) {
+		first := newReq("https://api.example.com/v1", map[string]string{
+			"X-API-Key":     "s3cr3t",
+			"Authorization": "Bearer s3cr3t",
+			"Accept":        "application/json",
+		})
+		next := newReq("http://api.example.com/v1", map[string]string{
+			"X-API-Key":     "s3cr3t",
+			"Authorization": "Bearer s3cr3t",
+			"Accept":        "application/json",
+		})
+		require.NoError(t, checkRedirect(next, []*http.Request{first}))
+		require.Empty(t, next.Header.Get("X-API-Key"))
+		require.Empty(t, next.Header.Get("Authorization"))
+		require.Equal(t, "application/json", next.Header.Get("Accept"))
+	})
+
+	t.Run("downgrade after upgrade hop strips headers", func(t *testing.T) {
+		first := newReq("http://api.example.com/v1", map[string]string{"X-API-Key": "s3cr3t"})
+		mid := newReq("https://api.example.com/v1", map[string]string{"X-API-Key": "s3cr3t"})
+		next := newReq("http://sub.api.example.com/v2", map[string]string{"X-API-Key": "s3cr3t"})
+		require.NoError(t, checkRedirect(next, []*http.Request{first, mid}))
+		require.Empty(t, next.Header.Get("X-API-Key"))
+	})
+
+	t.Run("same-host https redirect keeps headers", func(t *testing.T) {
+		first := newReq("https://api.example.com/v1", map[string]string{"X-API-Key": "s3cr3t"})
+		next := newReq("https://sub.api.example.com/v2", map[string]string{"X-API-Key": "s3cr3t"})
+		require.NoError(t, checkRedirect(next, []*http.Request{first}))
+		require.Equal(t, "s3cr3t", next.Header.Get("X-API-Key"))
+	})
+
+	t.Run("http to https upgrade keeps headers", func(t *testing.T) {
+		first := newReq("http://api.example.com/v1", map[string]string{"X-API-Key": "s3cr3t"})
+		next := newReq("https://api.example.com/v2", map[string]string{"X-API-Key": "s3cr3t"})
+		require.NoError(t, checkRedirect(next, []*http.Request{first}))
+		require.Equal(t, "s3cr3t", next.Header.Get("X-API-Key"))
+	})
+
+	t.Run("zoned ipv6 is never a subdomain", func(t *testing.T) {
+		require.False(t, isDomainOrSubdomain("2001:db8::1%.api.example.com", "api.example.com"))
+		require.False(t, isDomainOrSubdomain("::1%25.api.example.com", "api.example.com"))
+	})
+}
