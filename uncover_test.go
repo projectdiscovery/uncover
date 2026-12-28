@@ -95,6 +95,12 @@ func TestExecute_AnonymousScanMalware(t *testing.T) {
 	require.Equal(t, 3, count)
 }
 
+func TestAllAgentsExcludesBinaryEdge(t *testing.T) {
+	agents := (&Service{}).AllAgents()
+	require.NotContains(t, agents, "binaryedge")
+	require.Contains(t, agents, "onyphe")
+}
+
 func TestExecute_AnonymousSubdomainCenter(t *testing.T) {
 	agent := &mockAgent{name: "subdomaincenter"}
 	s := &Service{

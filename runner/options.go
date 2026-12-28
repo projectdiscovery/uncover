@@ -59,7 +59,6 @@ type Options struct {
 	HunterHow            goflags.StringSlice
 	Google               goflags.StringSlice
 	Odin                 goflags.StringSlice
-	BinaryEdge           goflags.StringSlice
 	Onyphe               goflags.StringSlice
 	Driftnet             goflags.StringSlice
 	GreyNoise            goflags.StringSlice
@@ -79,7 +78,7 @@ func ParseOptions() *Options {
 
 	flagSet.CreateGroup("input", "Input",
 		flagSet.StringSliceVarP(&options.Query, "query", "q", nil, "search query, supports: stdin,file,config input (example: -q 'example query', -q 'query.txt')", goflags.FileStringSliceOptions),
-		flagSet.StringSliceVarP(&options.Engine, "engine", "e", nil, "search engine to query (shodan,shodan-idb,fofa,censys,quake,hunter,zoomeye,netlas,publicwww,criminalip,hunterhow,google,odin,binaryedge,onyphe,driftnet,greynoise,daydaymap,nerdydata,scanmalware,subdomaincenter,modat) (default shodan)", goflags.FileNormalizedStringSliceOptions),
+		flagSet.StringSliceVarP(&options.Engine, "engine", "e", nil, "search engine to query (shodan,shodan-idb,fofa,censys,quake,hunter,zoomeye,netlas,publicwww,criminalip,hunterhow,google,odin,onyphe,driftnet,greynoise,daydaymap,nerdydata,scanmalware,subdomaincenter,modat) (default shodan)", goflags.FileNormalizedStringSliceOptions),
 		flagSet.StringSliceVarP(&options.AwesomeSearchQueries, "awesome-search-queries", "asq", nil, "use awesome search queries to discover exposed assets on the internet (example: -asq 'jira')", goflags.FileStringSliceOptions),
 	)
 
@@ -97,7 +96,6 @@ func ParseOptions() *Options {
 		flagSet.StringSliceVarP(&options.HunterHow, "hunterhow", "hh", nil, "search query for hunterhow (example: -hunterhow 'query.txt')", goflags.FileStringSliceOptions),
 		flagSet.StringSliceVarP(&options.Google, "google", "gg", nil, "search query for google (example: -google 'query.txt')", goflags.FileStringSliceOptions),
 		flagSet.StringSliceVarP(&options.Odin, "odin", "od", nil, "search query for odin (example: -odin 'query.txt')", goflags.FileStringSliceOptions),
-		flagSet.StringSliceVarP(&options.BinaryEdge, "binaryedge", "be", nil, "search query for binaryedge (example: -binaryedge 'query.txt')", goflags.FileStringSliceOptions),
 		flagSet.StringSliceVarP(&options.Onyphe, "onyphe", "on", nil, "search query for onyphe (example: -onyphe 'query.txt')", goflags.FileStringSliceOptions),
 		flagSet.StringSliceVarP(&options.Driftnet, "driftnet", "df", nil, "search query for driftnet (example: -driftnet 'query.txt')", goflags.FileStringSliceOptions),
 		flagSet.StringSliceVarP(&options.GreyNoise, "greynoise", "gn", nil, "search query for greynoise (example: -greynoise 'query.txt')", goflags.FileStringSliceOptions),
@@ -179,7 +177,6 @@ func ParseOptions() *Options {
 		len(options.HunterHow),
 		len(options.Google),
 		len(options.Odin),
-		len(options.BinaryEdge),
 		len(options.Onyphe),
 		len(options.Driftnet),
 		len(options.GreyNoise),
@@ -257,7 +254,6 @@ func (options *Options) validateOptions() error {
 		len(options.HunterHow),
 		len(options.Google),
 		len(options.Odin),
-		len(options.BinaryEdge),
 		len(options.Onyphe),
 		len(options.Driftnet),
 		len(options.GreyNoise),
@@ -290,7 +286,6 @@ func (options *Options) validateOptions() error {
 		len(options.HunterHow),
 		len(options.Google),
 		len(options.Odin),
-		len(options.BinaryEdge),
 		len(options.Onyphe),
 		len(options.Driftnet),
 		len(options.GreyNoise),
@@ -339,7 +334,6 @@ func appendAllQueries(options *Options) {
 	appendQuery(options, "hunterhow", options.HunterHow...)
 	appendQuery(options, "google", options.Google...)
 	appendQuery(options, "odin", options.Odin...)
-	appendQuery(options, "binaryedge", options.BinaryEdge...)
 	appendQuery(options, "onyphe", options.Onyphe...)
 	appendQuery(options, "driftnet", options.Driftnet...)
 	appendQuery(options, "greynoise", options.GreyNoise...)

@@ -30,7 +30,6 @@ var (
 		"hunterhow":  hunterhowTestcases{},
 		"google":     googleTestcases{},
 		"odin":       odinTestcases{},
-		"binaryedge": binaryedgeTestcases{},
 		"onyphe":     onypheTestcases{},
 		"greynoise":  greynoiseTestcases{},
 		"nerdydata":  nerdydataTestcases{},
