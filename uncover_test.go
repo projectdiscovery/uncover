@@ -150,8 +150,10 @@ func TestService_CheckCredits_Method(t *testing.T) {
 	require.NoError(t, err)
 
 	balances, err := s.CheckCredits(context.Background(), false)
-	require.NoError(t, err)
-	// Shodan with empty keys will fail to query and log warning, returning nil balances
+	// Shodan with empty keys cannot answer. A credit check that asked a provider
+	// and got nothing back is a failed check, not a provider with no balances.
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "no balances")
 	require.Empty(t, balances)
 }
 
@@ -286,4 +288,42 @@ func TestExecuteWithCallbackSucceedsWhenNothingFailed(t *testing.T) {
 	close(empty)
 	service := serviceWithAgents(&resultAgent{results: empty})
 	require.NoError(t, service.ExecuteWithCallback(context.Background(), func(sources.Result) {}))
+}
+
+// balanceAgent answers the credit check, or fails it, without touching a network.
+type balanceAgent struct {
+	balance *sources.AccountBalance
+	err     error
+}
+
+func (a *balanceAgent) Name() string { return "shodan" }
+
+func (a *balanceAgent) Query(context.Context, *sources.Session, *sources.Query) (chan sources.Result, error) {
+	return nil, nil
+}
+
+func (a *balanceAgent) Balance(context.Context, *sources.Session) (*sources.AccountBalance, error) {
+	return a.balance, a.err
+}
+
+// A provider that answered is a successful check, even when another one failed.
+func TestExecuteCheckCreditsSucceedsWhenAProviderAnswered(t *testing.T) {
+	answered := &balanceAgent{balance: &sources.AccountBalance{Engine: "shodan", Remaining: 100}}
+	failed := &balanceAgent{err: fmt.Errorf("invalid key")}
+	service := serviceWithAgents(answered, failed)
+
+	var got []*sources.AccountBalance
+	err := service.ExecuteCheckCredits(context.Background(), false, func(b *sources.AccountBalance) { got = append(got, b) })
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+}
+
+// Every provider failing is a failed check, and the cause has to reach the caller.
+func TestExecuteCheckCreditsReportsEveryProviderFailing(t *testing.T) {
+	cause := fmt.Errorf("invalid key")
+	service := serviceWithAgents(&balanceAgent{err: cause})
+	err := service.ExecuteCheckCredits(context.Background(), false, func(*sources.AccountBalance) {})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "no balances: 1 of 1 provider(s) failed")
+	require.ErrorIs(t, err, cause)
 }

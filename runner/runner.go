@@ -80,7 +80,11 @@ func NewRunner(options *Options) (*Runner, error) {
 // Run runs the subdomain enumeration flow or credit balance check
 func (r *Runner) Run(ctx context.Context) error {
 	if r.options.CheckCredits {
-		return r.CheckCredits(ctx)
+		if err := r.CheckCredits(ctx); err != nil {
+			reportRunFailure(os.Stderr, err)
+			return &ReportedError{Err: err}
+		}
+		return nil
 	}
 
 	// CSV is only the effective format when no higher-precedence output mode

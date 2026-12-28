@@ -289,6 +289,8 @@ func (s *Service) ExecuteCheckCredits(ctx context.Context, allProvidersMode bool
 
 	keys := s.Provider.GetKeys()
 	checkedCount := 0
+	answered := 0
+	var balanceErrs []error
 
 	for _, agent := range s.Agents {
 		if ctx.Err() != nil {
@@ -311,15 +313,24 @@ func (s *Service) ExecuteCheckCredits(ctx context.Context, allProvidersMode bool
 		balance, err := balanceAgent.Balance(ctx, s.Session)
 		if err != nil {
 			gologger.Warning().Label(agent.Name()).Msgf("%s\n", err)
+			balanceErrs = append(balanceErrs, err)
 			continue
 		}
 		if balance != nil {
+			answered++
 			callback(balance)
 		}
 	}
 
 	if allProvidersMode && checkedCount == 0 {
 		gologger.Warning().Msg("no configured provider keys found")
+	}
+
+	// A credit check that asked a provider and got nothing back is not a check
+	// that found no balances: every call failed, and the caller has to be able to
+	// tell that apart from a provider that simply has nothing to report.
+	if checkedCount > 0 && answered == 0 && len(balanceErrs) > 0 {
+		return fmt.Errorf("no balances: %d of %d provider(s) failed: %w", len(balanceErrs), checkedCount, errors.Join(balanceErrs...))
 	}
 
 	return nil
