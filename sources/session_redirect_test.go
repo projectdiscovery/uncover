@@ -172,6 +172,15 @@ func TestCheckRedirectStripsHeadersOnHTTPSDowngrade(t *testing.T) {
 		require.Equal(t, "s3cr3t", next.Header.Get("X-API-Key"))
 	})
 
+	t.Run("four-hop http-https-http-http strips headers", func(t *testing.T) {
+		first := newReq("http://api.example.com/v1", map[string]string{"X-API-Key": "s3cr3t"})
+		hop2 := newReq("https://api.example.com/v2", map[string]string{"X-API-Key": "s3cr3t"})
+		hop3 := newReq("http://api.example.com/v3", nil)
+		next := newReq("http://api.example.com/v4", map[string]string{"X-API-Key": "s3cr3t"})
+		require.NoError(t, checkRedirect(next, []*http.Request{first, hop2, hop3}))
+		require.Empty(t, next.Header.Get("X-API-Key"))
+	})
+
 	t.Run("zoned ipv6 is never a subdomain", func(t *testing.T) {
 		require.False(t, isDomainOrSubdomain("2001:db8::1%.api.example.com", "api.example.com"))
 		require.False(t, isDomainOrSubdomain("::1%25.api.example.com", "api.example.com"))
