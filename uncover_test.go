@@ -327,3 +327,29 @@ func TestExecuteCheckCreditsReportsEveryProviderFailing(t *testing.T) {
 	require.Contains(t, err.Error(), "no balances: 1 of 1 provider(s) failed")
 	require.ErrorIs(t, err, cause)
 }
+
+// A cancelled run that recorded failures still reports them. Otherwise a run in
+// which every source failed reads as a successful empty one whenever the
+// cancellation and the closed channel are ready together, which select settles
+// at random.
+func TestExecuteWithCallbackReportsFailuresWhenTheContextIsCancelled(t *testing.T) {
+	cause := fmt.Errorf("dial tcp 127.0.0.1:1: connect: connection refused")
+	for i := 0; i < 50; i++ {
+		service := serviceWithAgents(&failingAgent{err: cause})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		err := service.ExecuteWithCallback(ctx, func(sources.Result) {})
+		require.Error(t, err, "iteration %d read an all-failed cancelled run as a success", i)
+		require.ErrorIs(t, err, cause)
+	}
+}
+
+// One source can fail once per query, so the message counts failures rather than
+// calling each one a source.
+func TestRunFailuresCountsFailuresNotSources(t *testing.T) {
+	failures := &runFailures{errs: []error{fmt.Errorf("first query"), fmt.Errorf("second query")}}
+	err := failures.combine(0, nil)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "2 failure(s)")
+}

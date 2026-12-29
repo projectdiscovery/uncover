@@ -150,7 +150,8 @@ func (f *runFailures) combine(delivered int, resultErrs []error) error {
 	if len(errs) == 0 {
 		return nil
 	}
-	return fmt.Errorf("no results: %d source(s) failed: %w", len(errs), errors.Join(errs...))
+	// one source can fail once per query, so this counts failures, not sources
+	return fmt.Errorf("no results: %d failure(s): %w", len(errs), errors.Join(errs...))
 }
 
 func (s *Service) Execute(ctx context.Context) (<-chan sources.Result, error) {
@@ -236,7 +237,9 @@ func (s *Service) ExecuteWithCallback(ctx context.Context, callback func(result 
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			// a run that was cancelled after every source failed still reports
+			// the failures it recorded, or it reads as a run that delivered
+			return failures.combine(delivered, resultErrs)
 		case result, ok := <-ch:
 			if !ok {
 				return failures.combine(delivered, resultErrs)

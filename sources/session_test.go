@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -139,4 +140,27 @@ func TestSessionAcceptsATrustedCertificate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	_ = resp.Body.Close()
+}
+
+// A transport failure quotes the URL it could not reach, and the engines carry
+// their key in that URL, so the message cannot be passed on as it came.
+func TestSessionTransportErrorRedactsCredentialParams(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	address := server.URL
+	server.Close() // nothing listens here now, so the request fails in the transport
+
+	session, err := NewSession(&Keys{}, 0, 5, 0, []string{"shodan"}, time.Second, "")
+	require.NoError(t, err)
+
+	request, err := retryablehttp.NewRequest(http.MethodGet, address+"/search?key=SECRET-TOKEN&query=visible-term", nil)
+	require.NoError(t, err)
+
+	_, err = session.Do(request, "shodan")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "SECRET-TOKEN", "api key leaked into a transport error")
+	require.Contains(t, err.Error(), "visible-term", "non-credential query params should stay for debugging")
+
+	// the cause stays matchable for a caller that inspects it
+	var urlErr *url.Error
+	require.ErrorAs(t, err, &urlErr, "the underlying error has to stay reachable")
 }
