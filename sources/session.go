@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -202,7 +204,10 @@ func (s *Session) Do(request *retryablehttp.Request, source string) (*http.Respo
 	request.Close = true
 	resp, err := s.Client.Do(request)
 	if err != nil {
-		return nil, err
+		// the client's error quotes the URL it could not fetch, and the
+		// engines carry their API key in that URL, so it cannot be passed on as
+		// it came: the caller logs it, and a silent run has no other output
+		return nil, redactTransportError(request, err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		// no caller reads the body of a failed response and none closed it,
@@ -228,6 +233,63 @@ var credentialQueryParams = map[string]struct{}{
 // redactedRequestURL returns the request URL with the values of
 // credential-named query parameters masked, so errors built from it are
 // safe to print and paste into issue reports.
+// redactTransportError reports a failed request without the credentials its URL
+// carries. The error text keeps its cause reachable through Unwrap, so a caller
+// can still match on the underlying error.
+func redactTransportError(request *retryablehttp.Request, err error) error {
+	if err == nil {
+		return nil
+	}
+	message := err.Error()
+	if request != nil && request.URL != nil {
+		redacted := redactedRequestURL(request)
+		if raw := request.String(); raw != "" && raw != redacted {
+			message = strings.ReplaceAll(message, raw, redacted)
+		}
+		// some errors quote only a parameter, or the URL without its scheme
+		if parsed, err := url.Parse(request.String()); err == nil {
+			for name, values := range parsed.Query() {
+				if _, ok := credentialQueryParams[strings.ToLower(name)]; !ok {
+					continue
+				}
+				for _, value := range values {
+					if value != "" {
+						message = strings.ReplaceAll(message, value, "xxxxx")
+					}
+				}
+			}
+		}
+	}
+	// A redirect means the error quotes a URL we never built, and that URL
+	// keeps the credential encoded: mask every credential-named parameter in
+	// the text itself, whatever URL it came from and however it is encoded.
+	message = credentialParamPattern.ReplaceAllString(message, "${1}=xxxxx")
+	return &redactedTransportError{message: message, err: err}
+}
+
+// credentialParamPattern matches a credential-named query parameter and its
+// value anywhere in a message, encoded or not.
+var credentialParamPattern = func() *regexp.Regexp {
+	names := make([]string, 0, len(credentialQueryParams))
+	for name := range credentialQueryParams {
+		names = append(names, regexp.QuoteMeta(name))
+	}
+	// Longest first, so api_key wins over key at the same position.
+	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
+	return regexp.MustCompile(`(?i)(` + strings.Join(names, "|") + `)=[^&\s"'\x00]*`)
+}()
+
+// redactedTransportError carries a request failure whose message has had its
+// credentials masked, while the original error stays matchable.
+type redactedTransportError struct {
+	message string
+	err     error
+}
+
+func (e *redactedTransportError) Error() string { return e.message }
+
+func (e *redactedTransportError) Unwrap() error { return e.err }
+
 func redactedRequestURL(request *retryablehttp.Request) string {
 	if request == nil {
 		return ""

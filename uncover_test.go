@@ -150,8 +150,10 @@ func TestService_CheckCredits_Method(t *testing.T) {
 	require.NoError(t, err)
 
 	balances, err := s.CheckCredits(context.Background(), false)
-	require.NoError(t, err)
-	// Shodan with empty keys will fail to query and log warning, returning nil balances
+	// Shodan with empty keys cannot answer. A credit check that asked a provider
+	// and got nothing back is a failed check, not a provider with no balances.
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "no balances")
 	require.Empty(t, balances)
 }
 
@@ -213,4 +215,141 @@ func TestExecuteReportsMissingKeys(t *testing.T) {
 	}
 	require.Contains(t, logs.String(), "shodan agent given but keys not found")
 	require.NotContains(t, logs.String(), "%!")
+}
+
+// failingAgent cannot start: its query is refused before any result is read.
+type failingAgent struct{ err error }
+
+func (a *failingAgent) Name() string { return "shodan-idb" }
+
+func (a *failingAgent) Query(context.Context, *sources.Session, *sources.Query) (chan sources.Result, error) {
+	return nil, a.err
+}
+
+// errorResultAgent answers with one result that carries the failure instead of
+// data, which is how a source reports a refused or unreachable request.
+type errorResultAgent struct{ err error }
+
+func (a *errorResultAgent) Name() string { return "shodan-idb" }
+
+func (a *errorResultAgent) Query(context.Context, *sources.Session, *sources.Query) (chan sources.Result, error) {
+	ch := make(chan sources.Result, 1)
+	ch <- sources.Result{Source: a.Name(), Error: a.err}
+	close(ch)
+	return ch, nil
+}
+
+func serviceWithAgents(agents ...sources.Agent) *Service {
+	return &Service{
+		Options:  &Options{Agents: []string{"shodan-idb"}, Queries: []string{"test"}},
+		Agents:   agents,
+		Session:  &sources.Session{},
+		Provider: &sources.Provider{},
+	}
+}
+
+// A run where the only source failed delivered nothing, and the caller has to be
+// able to tell that from a run that found nothing.
+func TestExecuteWithCallbackReportsASourceThatCouldNotStart(t *testing.T) {
+	cause := fmt.Errorf("dial tcp 127.0.0.1:1: connect: connection refused")
+	service := serviceWithAgents(&failingAgent{err: cause})
+	err := service.ExecuteWithCallback(context.Background(), func(sources.Result) {})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "no results")
+	require.ErrorIs(t, err, cause)
+}
+
+// A source that answers with an error result is the same case as one that could
+// not start: nothing was delivered.
+func TestExecuteWithCallbackReportsAnErrorResult(t *testing.T) {
+	cause := fmt.Errorf("unknown query field \"app\"")
+	service := serviceWithAgents(&errorResultAgent{err: cause})
+	err := service.ExecuteWithCallback(context.Background(), func(sources.Result) {})
+	require.Error(t, err)
+	require.ErrorIs(t, err, cause)
+}
+
+// One source answering is enough: a partial run delivered, and the failures are
+// logged per source.
+func TestExecuteWithCallbackSucceedsWhenOneSourceDelivered(t *testing.T) {
+	results := make(chan sources.Result, 1)
+	results <- sources.Result{Source: "shodan-idb", IP: "1.1.1.1", Port: 443}
+	close(results)
+	service := serviceWithAgents(&resultAgent{results: results}, &failingAgent{err: fmt.Errorf("refused")})
+	var got []sources.Result
+	err := service.ExecuteWithCallback(context.Background(), func(r sources.Result) { got = append(got, r) })
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+}
+
+// Nothing failed and nothing was found is a successful empty run.
+func TestExecuteWithCallbackSucceedsWhenNothingFailed(t *testing.T) {
+	empty := make(chan sources.Result)
+	close(empty)
+	service := serviceWithAgents(&resultAgent{results: empty})
+	require.NoError(t, service.ExecuteWithCallback(context.Background(), func(sources.Result) {}))
+}
+
+// balanceAgent answers the credit check, or fails it, without touching a network.
+type balanceAgent struct {
+	balance *sources.AccountBalance
+	err     error
+}
+
+func (a *balanceAgent) Name() string { return "shodan" }
+
+func (a *balanceAgent) Query(context.Context, *sources.Session, *sources.Query) (chan sources.Result, error) {
+	return nil, nil
+}
+
+func (a *balanceAgent) Balance(context.Context, *sources.Session) (*sources.AccountBalance, error) {
+	return a.balance, a.err
+}
+
+// A provider that answered is a successful check, even when another one failed.
+func TestExecuteCheckCreditsSucceedsWhenAProviderAnswered(t *testing.T) {
+	answered := &balanceAgent{balance: &sources.AccountBalance{Engine: "shodan", Remaining: 100}}
+	failed := &balanceAgent{err: fmt.Errorf("invalid key")}
+	service := serviceWithAgents(answered, failed)
+
+	var got []*sources.AccountBalance
+	err := service.ExecuteCheckCredits(context.Background(), false, func(b *sources.AccountBalance) { got = append(got, b) })
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+}
+
+// Every provider failing is a failed check, and the cause has to reach the caller.
+func TestExecuteCheckCreditsReportsEveryProviderFailing(t *testing.T) {
+	cause := fmt.Errorf("invalid key")
+	service := serviceWithAgents(&balanceAgent{err: cause})
+	err := service.ExecuteCheckCredits(context.Background(), false, func(*sources.AccountBalance) {})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "no balances: 1 of 1 provider(s) failed")
+	require.ErrorIs(t, err, cause)
+}
+
+// A cancelled run that recorded failures still reports them. Otherwise a run in
+// which every source failed reads as a successful empty one whenever the
+// cancellation and the closed channel are ready together, which select settles
+// at random.
+func TestExecuteWithCallbackReportsFailuresWhenTheContextIsCancelled(t *testing.T) {
+	cause := fmt.Errorf("dial tcp 127.0.0.1:1: connect: connection refused")
+	for i := 0; i < 50; i++ {
+		service := serviceWithAgents(&failingAgent{err: cause})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		err := service.ExecuteWithCallback(ctx, func(sources.Result) {})
+		require.Error(t, err, "iteration %d read an all-failed cancelled run as a success", i)
+		require.ErrorIs(t, err, cause)
+	}
+}
+
+// One source can fail once per query, so the message counts failures rather than
+// calling each one a source.
+func TestRunFailuresCountsFailuresNotSources(t *testing.T) {
+	failures := &runFailures{errs: []error{fmt.Errorf("first query"), fmt.Errorf("second query")}}
+	err := failures.combine(0, nil)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "2 failure(s)")
 }
