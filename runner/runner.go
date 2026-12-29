@@ -108,22 +108,8 @@ func (r *Runner) Run(ctx context.Context) error {
 			}
 			r.outputWriter.WriteCSVData(result, csvFields)
 		default:
-			port := fmt.Sprint(result.Port)
-			replacer := strings.NewReplacer(
-				"ip", result.IP,
-				"host", result.Host,
-				"port", port,
-				"url", result.Url,
-			)
-			if (result.IP == "" || port == "0") && stringsutil.ContainsAny(r.options.OutputFields, "ip", "port") {
-				optionFields = "host"
-			}
-			outData := replacer.Replace(optionFields)
-			searchFor := []string{result.IP, port}
-			if result.Host != "" || r.options.OutputFile != "" {
-				searchFor = append(searchFor, result.Host)
-			}
-			if stringsutil.ContainsAny(outData, searchFor...) && !r.outputWriter.findDuplicate(outData, false) {
+			outData, print := formatResult(result, optionFields, r.options.OutputFile != "")
+			if print && !r.outputWriter.findDuplicate(outData, false) {
 				if r.options.Verbose {
 					gologger.Info().Label(result.Source).Msg(outData)
 				}
@@ -160,4 +146,41 @@ func (r *Runner) Close() {
 	if r.outputWriter != nil {
 		r.outputWriter.Close()
 	}
+}
+
+// formatResult fills the -f template with a result's address and says whether
+// the line is worth printing. A result that carries no address prints nothing:
+// an empty value in the template is not a row, and printing it left a blank
+// line in the output.
+func formatResult(result sources.Result, fields string, outputFile bool) (string, bool) {
+	port := fmt.Sprint(result.Port)
+	replacer := strings.NewReplacer(
+		"ip", result.IP,
+		"host", result.Host,
+		"port", port,
+		"url", result.Url,
+	)
+	if (result.IP == "" || port == "0") && stringsutil.ContainsAny(fields, "ip", "port") {
+		fields = "host"
+	}
+	line := replacer.Replace(fields)
+	// The line counts only when something from the result is in it. An empty
+	// ip or a port of 0 is nothing to match: it used to match every line,
+	// which printed a blank one for a result that carries no address.
+	searchFor := []string{result.IP, port}
+	if result.Host != "" || outputFile {
+		searchFor = append(searchFor, result.Host)
+	}
+	if result.Url != "" {
+		searchFor = append(searchFor, result.Url)
+	}
+	for _, needle := range searchFor {
+		if needle == "" || needle == "0" {
+			continue
+		}
+		if strings.Contains(line, needle) {
+			return line, true
+		}
+	}
+	return line, false
 }
