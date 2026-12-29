@@ -186,3 +186,49 @@ func TestCheckRedirectStripsHeadersOnHTTPSDowngrade(t *testing.T) {
 		require.False(t, isDomainOrSubdomain("::1%25.api.example.com", "api.example.com"))
 	})
 }
+
+// A redirect chain that leaves the engine's host and comes back must not
+// carry the keys on the way back either: that hop goes where the other host
+// chose.
+func TestCheckRedirectKeepsKeysOffAfterLeavingTheHost(t *testing.T) {
+	newReq := func(u string) *http.Request {
+		r, err := http.NewRequest(http.MethodGet, u, nil)
+		require.NoError(t, err)
+		return r
+	}
+	back := newReq("https://api.example.com/chosen")
+	back.Header.Set("X-QuakeToken", "secret")
+	back.Header.Set("User-Agent", "uncover")
+	via := []*http.Request{newReq("https://api.example.com/v1"), newReq("https://other.example/hop")}
+	require.NoError(t, checkRedirect(back, via))
+	require.Empty(t, back.Header.Get("X-QuakeToken"))
+	require.Equal(t, "uncover", back.Header.Get("User-Agent"))
+
+	stay := newReq("https://api.example.com/c")
+	stay.Header.Set("X-QuakeToken", "secret")
+	require.NoError(t, checkRedirect(stay, []*http.Request{newReq("https://api.example.com/v1"), newReq("https://v2.api.example.com/b")}))
+	require.Equal(t, "secret", stay.Header.Get("X-QuakeToken"))
+}
+
+// A hop from https to plain http drops the keys, also on the same host, and
+// they stay off when a later hop goes back to https.
+func TestCheckRedirectDropsKeysOnAnyDowngrade(t *testing.T) {
+	run := func(chain ...string) string {
+		via := make([]*http.Request, 0, len(chain)-1)
+		for _, u := range chain[:len(chain)-1] {
+			r, err := http.NewRequest(http.MethodGet, u, nil)
+			require.NoError(t, err)
+			via = append(via, r)
+		}
+		next, err := http.NewRequest(http.MethodGet, chain[len(chain)-1], nil)
+		require.NoError(t, err)
+		next.Header.Set("X-QuakeToken", "secret")
+		require.NoError(t, checkRedirect(next, via))
+		return next.Header.Get("X-QuakeToken")
+	}
+	require.Empty(t, run("https://api.example.com/a", "http://api.example.com/b"))
+	require.Empty(t, run("https://api.example.com/a", "http://api.example.com/b", "https://api.example.com/c"))
+	require.Empty(t, run("http://api.example.com/a", "https://api.example.com/b", "http://api.example.com/c"))
+	require.Equal(t, "secret", run("https://api.example.com/a", "https://v2.api.example.com/b"))
+	require.Equal(t, "secret", run("http://api.example.com/a", "http://api.example.com/b"))
+}

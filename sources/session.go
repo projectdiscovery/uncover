@@ -145,7 +145,7 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) == 0 || req.URL == nil || via[0].URL == nil {
 		return nil
 	}
-	if !isDowngraded(req, via) && isDomainOrSubdomain(req.URL.Hostname(), via[0].URL.Hostname()) {
+	if !isDowngraded(req, via) && staysOnHost(req, via) {
 		return nil
 	}
 	for name := range req.Header {
@@ -154,6 +154,27 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 		}
 	}
 	return nil
+}
+
+// staysOnHost reports whether every hop after the first request, req last,
+// went to the first request's host or a subdomain of it, and none went from
+// https to plain http. net/http copies the headers of the first request again
+// for each redirect, so a chain that leaves the host, or drops to http, and
+// then comes back would otherwise get the keys back.
+func staysOnHost(req *http.Request, via []*http.Request) bool {
+	host := via[0].URL.Hostname()
+	sawHTTPS := strings.EqualFold(via[0].URL.Scheme, "https")
+	for _, hop := range append(via[1:len(via):len(via)], req) {
+		if hop.URL == nil || !isDomainOrSubdomain(hop.URL.Hostname(), host) {
+			return false
+		}
+		if strings.EqualFold(hop.URL.Scheme, "https") {
+			sawHTTPS = true
+		} else if sawHTTPS {
+			return false
+		}
+	}
+	return true
 }
 
 func isDowngraded(req *http.Request, via []*http.Request) bool {
