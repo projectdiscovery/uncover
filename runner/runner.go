@@ -153,6 +153,11 @@ func (r *Runner) Close() {
 // an empty value in the template is not a row, and printing it left a blank
 // line in the output.
 func formatResult(result sources.Result, fields string, outputFile bool) (string, bool) {
+	// A result with no address and no url is not a row: nothing in the template
+	// came from it, and a port on its own does not make one.
+	if result.IP == "" && result.Host == "" && result.Url == "" {
+		return "", false
+	}
 	port := fmt.Sprint(result.Port)
 	replacer := strings.NewReplacer(
 		"ip", result.IP,
@@ -164,18 +169,25 @@ func formatResult(result sources.Result, fields string, outputFile bool) (string
 		fields = "host"
 	}
 	line := replacer.Replace(fields)
-	// The line counts only when something from the result is in it. An empty
-	// ip or a port of 0 is nothing to match: it used to match every line,
-	// which printed a blank one for a result that carries no address.
-	searchFor := []string{result.IP, port}
+	// The line counts when a value that came from the result is in it. An empty
+	// value is nothing to match: it used to match every line, which printed a
+	// blank one for a result that carries no address. A port of 0 is no port,
+	// but a host that reads "0" is a host.
+	searchFor := make([]string, 0, 4)
+	if result.IP != "" {
+		searchFor = append(searchFor, result.IP)
+	}
 	if result.Host != "" || outputFile {
 		searchFor = append(searchFor, result.Host)
 	}
 	if result.Url != "" {
 		searchFor = append(searchFor, result.Url)
 	}
+	if result.Port != 0 {
+		searchFor = append(searchFor, port)
+	}
 	for _, needle := range searchFor {
-		if needle == "" || needle == "0" {
+		if needle == "" {
 			continue
 		}
 		if strings.Contains(line, needle) {

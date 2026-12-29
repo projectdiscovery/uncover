@@ -25,6 +25,12 @@ func TestFormatResultPrintsAnAddress(t *testing.T) {
 		{name: "no address", result: sources.Result{}, fields: "ip:port", printed: false},
 		{name: "no address, custom template", result: sources.Result{}, fields: "https://ip:port/version", printed: false},
 		{name: "no address, writing to a file", result: sources.Result{}, fields: "ip:port", file: true, printed: false},
+		// A host that is the string "0" is still a host: only the port's zero
+		// means "no port".
+		{name: "host is a literal zero", result: sources.Result{Host: "0"}, fields: "ip:port", want: "0", printed: true},
+		// A port with no address is not a row, however the template renders it.
+		{name: "port only, default fields", result: sources.Result{Port: 443}, fields: "ip:port", printed: false},
+		{name: "port only, literal template", result: sources.Result{Port: 443}, fields: "host:443", printed: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, printed := formatResult(tc.result, tc.fields, tc.file)
