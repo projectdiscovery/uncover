@@ -59,6 +59,9 @@ type Service struct {
 
 // New creates new uncover service instance
 func New(opts *Options) (*Service, error) {
+	if opts == nil {
+		return nil, errkit.New("options cannot be nil")
+	}
 	s := &Service{Agents: []sources.Agent{}, Options: opts}
 	for _, v := range opts.Agents {
 		switch v {
