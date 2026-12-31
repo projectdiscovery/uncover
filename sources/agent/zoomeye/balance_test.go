@@ -53,3 +53,17 @@ func TestZoomEyeBalanceEmptyKeys(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "empty zoomeye keys")
 }
+
+func TestZoomEyeBalanceAPIError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"code":50001,"message":"invalid api key"}`)
+	}))
+	t.Cleanup(ts.Close)
+
+	session, err := sources.NewSession(&sources.Keys{ZoomEyeToken: "bad-token", ZoomEyeHost: ts.URL}, 1, 5, 0, []string{"zoomeye"}, time.Second, "")
+	require.NoError(t, err)
+
+	_, err = (&Agent{}).Balance(context.Background(), session)
+	require.EqualError(t, err, "zoomeye error (code 50001): invalid api key")
+}

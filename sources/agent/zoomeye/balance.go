@@ -50,6 +50,9 @@ func (agent *Agent) Balance(ctx context.Context, session *sources.Session) (*sou
 	if err := json.NewDecoder(resp.Body).Decode(&userInfo); err != nil {
 		return nil, err
 	}
+	if userInfo.Code != 0 && userInfo.Code != successCode {
+		return nil, fmt.Errorf("zoomeye error (code %d): %s", userInfo.Code, userInfo.Message)
+	}
 
 	points := userInfo.Points
 	zoomeyePoints := userInfo.ZoomEyePoints

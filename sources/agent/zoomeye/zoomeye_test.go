@@ -178,3 +178,46 @@ func TestQueryHonorsLimitWithinPage(t *testing.T) {
 	}
 	require.Equal(t, 7, n)
 }
+
+func TestZoomEyeQueryAPIError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"code":50001,"message":"invalid api key"}`)
+	}))
+	t.Cleanup(ts.Close)
+
+	session, err := sources.NewSession(&sources.Keys{ZoomEyeToken: "bad-token", ZoomEyeHost: ts.URL}, 1, 5, 0, []string{"zoomeye"}, time.Second, "")
+	require.NoError(t, err)
+
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: "app:nginx", Limit: 10})
+	require.NoError(t, err)
+
+	var got []sources.Result
+	for r := range ch {
+		got = append(got, r)
+	}
+	require.Len(t, got, 1)
+	require.EqualError(t, got[0].Error, "zoomeye error (code 50001): invalid api key")
+}
+
+func TestZoomEyeQuerySuccessCode(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"code":60000,"message":"success","total":1,"data":[{"ip":"1.1.1.1","port":80,"hostname":"ok.example"}]}`)
+	}))
+	t.Cleanup(ts.Close)
+
+	session, err := sources.NewSession(&sources.Keys{ZoomEyeToken: "k", ZoomEyeHost: ts.URL}, 1, 5, 0, []string{"zoomeye"}, time.Second, "")
+	require.NoError(t, err)
+
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: "app:nginx", Limit: 10})
+	require.NoError(t, err)
+
+	var got []sources.Result
+	for r := range ch {
+		got = append(got, r)
+	}
+	require.Len(t, got, 1)
+	require.NoError(t, got[0].Error)
+	require.Equal(t, "1.1.1.1", got[0].IP)
+}
