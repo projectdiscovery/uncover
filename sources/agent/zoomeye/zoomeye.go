@@ -132,6 +132,13 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: err})
 		return nil
 	}
+	if zoomeyeResponse.Code != 0 && zoomeyeResponse.Code != successCode {
+		sources.SendResult(ctx, results, sources.Result{
+			Source: agent.Name(),
+			Error:  fmt.Errorf("zoomeye error (code %d): %s", zoomeyeResponse.Code, zoomeyeResponse.Message),
+		})
+		return nil
+	}
 
 	emitted := 0
 	for _, result := range zoomeyeResponse.Results {
