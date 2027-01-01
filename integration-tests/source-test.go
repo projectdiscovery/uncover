@@ -336,13 +336,10 @@ func (h subdomaincenterTestcases) Execute() error {
 type searchapiTestcases struct{}
 
 func (h searchapiTestcases) Execute() error {
-	token := os.Getenv("SEARCHAPI_API_KEY")
-	if token == "" {
+	// uncover reads the key from the environment, so the user's provider config is left alone.
+	if os.Getenv("SEARCHAPI_API_KEY") == "" {
 		return errors.New("missing searchapi api key")
 	}
-	searchapiToken := fmt.Sprintf(`searchapi: [%s]`, token)
-	_ = os.WriteFile(ConfigFile, []byte(searchapiToken), 0644)
-	defer func() { _ = os.RemoveAll(ConfigFile) }()
 	results, err := testutils.RunUncoverAndGetResults(debug, "-searchapi", "site:*.hackerone.com")
 	if err != nil {
 		return err
