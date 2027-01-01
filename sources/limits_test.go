@@ -95,7 +95,7 @@ func pagingAgents() []pagingAgent {
 		{"zoomeye", &zoomeye.Agent{}, keys, `{"total":10,"data":[{"ip":"192.0.2.1","port":80,"hostname":"a.example"},{"ip":"192.0.2.2","port":81,"hostname":"b.example"}]}`, ""},
 		{"daydaymap", &daydaymap.Agent{}, keys, `{"code":200,"data":{"list":[{"ip":"192.0.2.1","port":"80"},{"ip":"192.0.2.2","port":"81"}],"page":1,"page_size":2,"total":10}}`, `{"code":200,"data":{"list":[]}}`},
 		{"fofa", &fofa.Agent{}, keys, `{"error":false,"results":[["192.0.2.1","80","a.example"],["192.0.2.2","81","b.example"]],"size":10}`, ""},
-		{"odin", &odin.Agent{}, keys, `{"success":true,"pagination":{"total":10},"data":[{"ip":"192.0.2.1","services":[{"port":80,"protocol":"http","name":"http"}]},{"ip":"192.0.2.2","services":[{"port":81,"protocol":"http","name":"http"}]}]}`, ""},
+		{"odin", &odin.Agent{}, keys, `{"success":true,"pagination":{"last":[1,2],"total":10},"data":[{"ip":"192.0.2.1","services":[{"port":80,"protocol":"http","name":"http"}]},{"ip":"192.0.2.2","services":[{"port":81,"protocol":"http","name":"http"}]}]}`, ""},
 		{"nerdydata", &nerdydata.Agent{}, keys, `{"total":10,"sites":[{"url":"https://a.example"},{"url":"https://b.example"}],"next_page":"cursor"}`, ""},
 		{"scanmalware", &scanmalware.Agent{}, keys, scanmalwarePage(), ""},
 	}
