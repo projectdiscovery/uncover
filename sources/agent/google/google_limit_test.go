@@ -52,3 +52,22 @@ func TestQueryHonorsLimitWithinPage(t *testing.T) {
 	}
 	require.Equal(t, 15, count)
 }
+
+func TestQueryZeroLimitReturnsEverything(t *testing.T) {
+	session, err := sources.NewSession(&sources.Keys{GoogleKey: "key", GoogleCX: "cx"}, 0, 5, 0, []string{"google"}, time.Second, "")
+	require.NoError(t, err)
+	session.RateLimits, err = ratelimit.NewMultiLimiter(context.Background(), &ratelimit.Options{IsUnlimited: true, Key: "google"})
+	require.NoError(t, err)
+	session.Client.HTTPClient.Transport = numTransport{}
+
+	ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: "site:example.com"})
+	require.NoError(t, err)
+
+	count := 0
+	for result := range ch {
+		require.NoError(t, result.Error)
+		count++
+	}
+	// the API never returns more than 100 results
+	require.Equal(t, 100, count)
+}

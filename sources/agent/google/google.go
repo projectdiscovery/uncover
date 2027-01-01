@@ -39,7 +39,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 		escapedQuery := url.QueryEscape(query.Query)
 
 		limit := query.Limit
-		if limit > maxResults {
+		if limit <= 0 || limit > maxResults {
 			limit = maxResults
 		}
 
