@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/projectdiscovery/uncover/sources"
 )
@@ -66,13 +67,18 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			if countData == 0 {
 				break
 			}
-			startCursor = odinResp.Pagination.Last
-
+			nextCursor := odinResp.Pagination.Last
 			// Pagination.Total counts hosts, so the host count ends
 			// pagination; the emitted-result count enforces the limit.
 			if sources.LimitReached(query.Limit, totalEmitted) || totalHosts >= odinResp.Pagination.Total {
 				break
 			}
+			// Stop when the API omits, truncates, or repeats the cursor instead of
+			// re-fetching the same page until Pagination.Total is reached.
+			if len(nextCursor) != 2 || slices.Equal(startCursor, nextCursor) {
+				break
+			}
+			startCursor = nextCursor
 		}
 	}()
 

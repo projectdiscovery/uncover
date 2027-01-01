@@ -65,3 +65,52 @@ func TestQueryLimitCountsEmittedResults(t *testing.T) {
 	}
 	require.Len(t, results, 4, "limit must cap emitted results, not hosts")
 }
+
+func TestQueryStopsOnStalledPaginationCursor(t *testing.T) {
+	cases := []struct {
+		name     string
+		last     []float64
+		wantReqs int
+	}{
+		{name: "missing cursor", last: nil, wantReqs: 1},
+		{name: "incomplete cursor", last: []float64{1}, wantReqs: 1},
+		{name: "repeated cursor", last: []float64{1, 2}, wantReqs: 2},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reqs := 0
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reqs++
+				if reqs > 5 {
+					t.Errorf("pagination did not stop after stalled cursor (%d requests)", reqs)
+					_ = json.NewEncoder(w).Encode(OdinResponse{Success: true})
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(OdinResponse{
+					Success:    true,
+					Pagination: Pagination{Last: tc.last, Total: 100},
+					Data: []HostData{
+						{IP: "1.1.1.1", Services: []Service{{Port: 443, Protocol: "tcp"}}},
+					},
+				})
+			}))
+			t.Cleanup(ts.Close)
+
+			origURL := OdinAPIURL
+			OdinAPIURL = ts.URL
+			t.Cleanup(func() { OdinAPIURL = origURL })
+
+			session, err := sources.NewSession(&sources.Keys{OdinToken: "test"}, 0, 5, 60, []string{"odin"}, time.Second, "")
+			require.NoError(t, err)
+
+			ch, err := (&Agent{}).Query(context.Background(), session, &sources.Query{Query: "services:exists", Limit: 10})
+			require.NoError(t, err)
+			for res := range ch {
+				require.NoError(t, res.Error)
+			}
+			require.Equal(t, tc.wantReqs, reqs)
+		})
+	}
+}
