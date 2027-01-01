@@ -11,6 +11,7 @@ import (
 	"errors"
 
 	"github.com/projectdiscovery/uncover/sources"
+	iputil "github.com/projectdiscovery/utils/ip"
 )
 
 const (
@@ -141,10 +142,15 @@ func (agent *Agent) query(ctx context.Context, URL string, session *sources.Sess
 		if service, ok := daydaymapResult["service"]; ok && service != nil {
 			serviceStr := fmt.Sprint(service)
 			if serviceStr == "https" || serviceStr == "http" {
-				result.Url = fmt.Sprintf("%s://%s", serviceStr, result.IP)
-				if result.Port > 0 && result.Port != 80 && result.Port != 443 {
-					result.Url = fmt.Sprintf("%s:%d", result.Url, result.Port)
+				host := result.IP
+				if iputil.IsIPv6(host) {
+					host = "[" + host + "]"
 				}
+				defaultPort := map[string]int{"http": 80, "https": 443}[serviceStr]
+				if result.Port > 0 && result.Port != defaultPort {
+					host = result.IpPort()
+				}
+				result.Url = fmt.Sprintf("%s://%s", serviceStr, host)
 			}
 		}
 
