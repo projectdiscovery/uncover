@@ -18,6 +18,7 @@ import (
 	"github.com/projectdiscovery/uncover/sources/agent/odin"
 	"github.com/projectdiscovery/uncover/sources/agent/quake"
 	"github.com/projectdiscovery/uncover/sources/agent/scanmalware"
+	"github.com/projectdiscovery/uncover/sources/agent/searchapi"
 	"github.com/projectdiscovery/uncover/sources/agent/shodan"
 	"github.com/projectdiscovery/uncover/sources/agent/zoomeye"
 	"github.com/stretchr/testify/require"
@@ -87,6 +88,7 @@ func pagingAgents() []pagingAgent {
 		FofaKey:        "key",
 		OdinToken:      "key",
 		NerdyDataToken: "key",
+		SearchApiKey:   "key",
 	}
 	return []pagingAgent{
 		{"shodan", &shodan.Agent{}, keys, `{"total":10,"matches":[{"ip_str":"192.0.2.1","port":80,"hostnames":["a.example"]},{"ip_str":"192.0.2.2","port":81,"hostnames":["b.example"]}]}`, ""},
@@ -98,6 +100,7 @@ func pagingAgents() []pagingAgent {
 		{"odin", &odin.Agent{}, keys, `{"success":true,"pagination":{"total":10},"data":[{"ip":"192.0.2.1","services":[{"port":80,"protocol":"http","name":"http"}]},{"ip":"192.0.2.2","services":[{"port":81,"protocol":"http","name":"http"}]}]}`, ""},
 		{"nerdydata", &nerdydata.Agent{}, keys, `{"total":10,"sites":[{"url":"https://a.example"},{"url":"https://b.example"}],"next_page":"cursor"}`, ""},
 		{"scanmalware", &scanmalware.Agent{}, keys, scanmalwarePage(), ""},
+		{"searchapi", &searchapi.Agent{}, keys, `{"organic_results":[{"link":"https://a.example/"},{"link":"https://b.example/"}]}`, ""},
 	}
 }
 

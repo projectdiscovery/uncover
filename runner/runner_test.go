@@ -117,6 +117,7 @@ func isolateProviderConfig(t *testing.T) {
 		"ONYPHE_API_KEY",
 		"GREYNOISE_API_KEY",
 		"NERDYDATA_API_KEY",
+		"SEARCHAPI_API_KEY",
 	} {
 		t.Setenv(env, "")
 	}

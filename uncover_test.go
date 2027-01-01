@@ -3,6 +3,9 @@ package uncover
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -188,6 +191,7 @@ var providerEnvVars = []string{
 	"ONYPHE_API_KEY",
 	"GREYNOISE_API_KEY",
 	"NERDYDATA_API_KEY",
+	"SEARCHAPI_API_KEY",
 }
 
 type keyedAgent struct{ resultAgent }
@@ -213,4 +217,43 @@ func TestExecuteReportsMissingKeys(t *testing.T) {
 	}
 	require.Contains(t, logs.String(), "shodan agent given but keys not found")
 	require.NotContains(t, logs.String(), "%!")
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSearchApiKeyAndConcurrentQueries(t *testing.T) {
+	tests := map[string]func(t *testing.T){
+		"env": func(t *testing.T) { t.Setenv("SEARCHAPI_API_KEY", "test-key") },
+		"provider config": func(t *testing.T) {
+			require.NoError(t, os.Unsetenv("SEARCHAPI_API_KEY"))
+			require.NoError(t, os.WriteFile(sources.DefaultProviderConfigLocation, []byte("searchapi:\n  - test-key\n"), 0600))
+		},
+	}
+	for name, setKey := range tests {
+		t.Run(name, func(t *testing.T) {
+			isolateProviderConfig(t)
+			setKey(t)
+
+			service, err := New(&Options{Agents: []string{"searchapi"}, Queries: []string{"first", "second"}, Limit: 1, Timeout: 5})
+			require.NoError(t, err)
+			service.Session.Client.HTTPClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if got := r.Header.Get("Authorization"); got != "Bearer test-key" {
+					return nil, fmt.Errorf("unexpected Authorization header %q", got)
+				}
+				body := fmt.Sprintf(`{"organic_results":[{"link":"https://%s.example/"}]}`, r.URL.Query().Get("q"))
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+			})
+
+			results, err := service.Execute(context.Background())
+			require.NoError(t, err)
+			var hosts []string
+			for result := range results {
+				require.NoError(t, result.Error)
+				hosts = append(hosts, result.Host)
+			}
+			require.ElementsMatch(t, []string{"first.example", "second.example"}, hosts)
+		})
+	}
 }

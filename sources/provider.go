@@ -42,6 +42,7 @@ type Provider struct {
 	// anonymous tier with a capped sample of the result set.
 	SubdomainCenter []string `yaml:"subdomaincenter"`
 	Modat           []string `yaml:"modat"`
+	SearchApi       []string `yaml:"searchapi"`
 }
 
 // NewProvider loads provider keys from default location and env variables
@@ -145,6 +146,9 @@ func (provider *Provider) GetKeys() Keys {
 	if len(provider.Modat) > 0 {
 		keys.ModatKey = provider.Modat[rand.Intn(len(provider.Modat))]
 	}
+	if len(provider.SearchApi) > 0 {
+		keys.SearchApiKey = provider.SearchApi[rand.Intn(len(provider.SearchApi))]
+	}
 
 	return keys
 }
@@ -204,6 +208,7 @@ func (provider *Provider) LoadProviderKeysFromEnv() {
 	provider.NerdyData = appendIfExists(provider.NerdyData, "NERDYDATA_API_KEY")
 	provider.SubdomainCenter = appendIfExists(provider.SubdomainCenter, "SUBDOMAINCENTER_API_KEY")
 	provider.Modat = appendIfExists(provider.Modat, "MODAT_API_KEY")
+	provider.SearchApi = appendIfExists(provider.SearchApi, "SEARCHAPI_API_KEY")
 }
 
 // HasKeys returns true if at least one agent/source has keys
@@ -228,6 +233,7 @@ func (provider *Provider) HasKeys() bool {
 		len(provider.NerdyData) > 0,
 		len(provider.SubdomainCenter) > 0,
 		len(provider.Modat) > 0,
+		len(provider.SearchApi) > 0,
 	)
 }
 

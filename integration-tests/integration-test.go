@@ -34,6 +34,7 @@ var (
 		"greynoise":       greynoiseTestcases{},
 		"nerdydata":       nerdydataTestcases{},
 		"subdomaincenter": subdomaincenterTestcases{},
+		"searchapi":       searchapiTestcases{},
 		// feature tests
 		"output": outputTestcases{},
 	}

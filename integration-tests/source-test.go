@@ -332,3 +332,26 @@ func (h subdomaincenterTestcases) Execute() error {
 	}
 	return expectResultsGreaterThanCount(results, 0)
 }
+
+type searchapiTestcases struct{}
+
+func (h searchapiTestcases) Execute() error {
+	if os.Getenv("SEARCHAPI_API_KEY") == "" {
+		return errors.New("missing searchapi api key")
+	}
+	// An empty provider config makes uncover use only the key from the environment,
+	// and leaves the user's own config alone.
+	config, err := os.CreateTemp("", "uncover-searchapi-*.yaml")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(config.Name()) }()
+	if err := config.Close(); err != nil {
+		return err
+	}
+	results, err := testutils.RunUncoverAndGetResults(debug, "-searchapi", "site:*.hackerone.com", "-pc", config.Name())
+	if err != nil {
+		return err
+	}
+	return expectResultsGreaterThanCount(results, 0)
+}

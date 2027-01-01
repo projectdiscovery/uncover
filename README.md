@@ -54,6 +54,7 @@
   - **[NerdyData](https://www.nerdydata.com/?utm_source=projectdiscovery/uncover)**
   - **[ScanMalware](https://scanmalware.com)**
   - **[Subdomain Center](https://www.subdomain.center)**
+  - **[SearchApi](https://www.searchapi.io)** (Google results)
 - Multiple API key input support
 - Automatic API key randomization
 - **stdin** / **stdout** support for input
@@ -81,7 +82,7 @@ Usage:
 Flags:
 INPUT:
    -q, -query string[]   search query, supports: stdin,file,config input (example: -q 'example query', -q 'query.txt')
-   -e, -engine string[]  search engine to query (shodan,shodan-idb,fofa,censys,quake,hunter,zoomeye,netlas,criminalip,publicwww,hunterhow,google,driftnet,daydaymap,scanmalware) (default shodan)
+   -e, -engine string[]  search engine to query (shodan,shodan-idb,fofa,censys,quake,hunter,zoomeye,netlas,criminalip,publicwww,hunterhow,google,driftnet,daydaymap,scanmalware,searchapi) (default shodan)
    -asq, -awesome-search-queries string[]  use awesome search queries to discover exposed assets on the internet (example: -asq 'jira')
 
 SEARCH-ENGINE:
@@ -101,6 +102,7 @@ SEARCH-ENGINE:
    -on, -onyphe string[]      search query for onyphe (example: -onyphe 'query.txt')
    -df, -driftnet string[]    search query for driftnet (example: -driftnet 'query.txt')
    -ddm, -daydaymap string[]  search query for daydaymap (example: -daydaymap 'query.txt')
+   -sa, -searchapi string[]   search query for google through searchapi (example: -searchapi 'query.txt')
 
 CONFIG:
    -pc, -provider string         provider configuration file (default "$CONFIG/uncover/provider-config.yaml")
@@ -186,6 +188,9 @@ nerdydata:
 subdomaincenter:
   - SUBDOMAINCENTER_API_KEY_1
   - SUBDOMAINCENTER_API_KEY_2
+searchapi:
+  - SEARCHAPI_API_KEY_1
+  - SEARCHAPI_API_KEY_2
 ```
 
 When multiple keys/credentials are specified for same provider in the config file, random key will be used for each execution.
@@ -212,9 +217,10 @@ export ONYPHE_API_KEY=xxx
 export DRIFTNET_API_KEY=xxx
 export DAYDAYMAP_API_KEY=xxx
 export NERDYDATA_API_KEY=xxx
+export SEARCHAPI_API_KEY=xxx
 ```
 
-Required API keys can be obtained by signing up on following platform [Shodan](https://account.shodan.io/register), [Censys](https://censys.io/register), [Fofa](https://fofa.info/toLogin), [Quake](https://quake.360.net/quake/#/index), [Hunter](https://user.skyeye.qianxin.com/user/register?next=https%3A//hunter.qianxin.com/api/uLogin&fromLogin=1), [ZoomEye](https://www.zoomeye.ai), [Netlas](https://app.netlas.io/registration/), [CriminalIP](https://www.criminalip.io/register), [Publicwww](https://publicwww.com/profile/signup.html), Google [[1]](https://developers.google.com/custom-search/v1/introduction#identify_your_application_to_google_with_api_key),[[2]](https://programmablesearchengine.google.com/controlpanel/create), [Onyphe](https://search.onyphe.io/signup), [Driftnet](https://driftnet.io/auth?state=signup), [DayDayMap](https://www.daydaymap.com) and [NerdyData](https://www.nerdydata.com/api?utm_source=projectdiscovery/uncover).
+Required API keys can be obtained by signing up on following platform [Shodan](https://account.shodan.io/register), [Censys](https://censys.io/register), [Fofa](https://fofa.info/toLogin), [Quake](https://quake.360.net/quake/#/index), [Hunter](https://user.skyeye.qianxin.com/user/register?next=https%3A//hunter.qianxin.com/api/uLogin&fromLogin=1), [ZoomEye](https://www.zoomeye.ai), [Netlas](https://app.netlas.io/registration/), [CriminalIP](https://www.criminalip.io/register), [Publicwww](https://publicwww.com/profile/signup.html), Google [[1]](https://developers.google.com/custom-search/v1/introduction#identify_your_application_to_google_with_api_key),[[2]](https://programmablesearchengine.google.com/controlpanel/create), [Onyphe](https://search.onyphe.io/signup), [Driftnet](https://driftnet.io/auth?state=signup), [DayDayMap](https://www.daydaymap.com), [NerdyData](https://www.nerdydata.com/api?utm_source=projectdiscovery/uncover) and [SearchApi](https://www.searchapi.io/docs/google).
 
 ## Running Uncover
 
@@ -451,6 +457,20 @@ admine.hackerone.com
 ```
 
 An API key is optional here: without one the API answers from its anonymous tier with a capped sample of the result set, and with one it returns the full set, paginated.
+
+### Google results through SearchApi
+
+**uncover** supports [SearchApi](https://www.searchapi.io/docs/google) for Google queries. It needs one API key and no search engine ID. Google operators such as `site:`, `inurl:` and `intitle:` go in the query as usual.
+
+```console
+uncover -searchapi 'site:*.example.com inurl:login' -l 20 -f host
+```
+
+- Results are hosts and URLs, without an IP or port, so `-f host` or `-f url` is the useful output.
+- Some results only carry a `google.com/goto` redirect as their URL. Their host comes from the site Google shows, which can be the main domain instead of the exact subdomain.
+- Each page of up to 10 results is one API request. The default limit of 100 can use 10 or more requests, so set `-l` to what you need. A query that excludes a site with `-site:` stops after 3 pages, and any other query after 50.
+- `-raw` prints each result without its inline base64 images.
+- A failed search, such as a rejected key, is reported as a warning. Add `-v` to see it.
 
 ### Field Format
 
