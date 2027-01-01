@@ -5,10 +5,9 @@ import (
 	"net/url"
 )
 
-const (
-	baseURL      = "https://api.nerdydata.com"
-	baseEndpoint = "/search"
-)
+var baseURL = "https://api.nerdydata.com"
+
+const baseEndpoint = "/search"
 
 type Request struct {
 	Query string

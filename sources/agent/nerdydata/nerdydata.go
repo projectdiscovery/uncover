@@ -33,6 +33,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 		const maxBackoff = 960 * time.Second
 		numberOfResults := 0
 		nextPage := ""
+		seenCursors := make(map[string]struct{})
 
 		for {
 			if ctx.Err() != nil {
@@ -118,6 +119,10 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			if apiResponse.NextPage == "" {
 				break
 			}
+			if _, seen := seenCursors[apiResponse.NextPage]; seen {
+				break
+			}
+			seenCursors[apiResponse.NextPage] = struct{}{}
 			nextPage = apiResponse.NextPage
 		}
 	}()
