@@ -2,6 +2,7 @@ package censys
 
 import (
 	"context"
+	"fmt"
 	"encoding/json"
 
 	"errors"
@@ -50,6 +51,7 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 
 		numberOfResults := 0
 		nextCursor := ""
+		seenCursors := make(map[string]struct{})
 		for {
 			if ctx.Err() != nil {
 				return
@@ -76,6 +78,11 @@ func (agent *Agent) Query(ctx context.Context, session *sources.Session, query *
 			if query.Limit <= 0 || numberOfResults >= query.Limit {
 				break
 			}
+			if _, dup := seenCursors[result.NextPageToken]; dup {
+				sources.SendResult(ctx, results, sources.Result{Source: agent.Name(), Error: fmt.Errorf("censys pagination repeated next_page_token")})
+				break
+			}
+			seenCursors[result.NextPageToken] = struct{}{}
 			nextCursor = result.NextPageToken
 		}
 	}()
