@@ -135,3 +135,42 @@ func TestQuerySkipsNonWebpropertyHits(t *testing.T) {
 	require.Len(t, results, 1)
 	require.Equal(t, "1.1.1.1", results[0].IP)
 }
+
+// A repeated next_page_token must terminate instead of paging indefinitely
+// when hits emit no webproperty endpoints (or repeat before Limit is reached).
+func TestQueryStopsOnRepeatedCursor(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) > 4 {
+			t.Errorf("repeated next_page_token caused unbounded paging (%d requests)", requests.Load())
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"result": map[string]interface{}{
+				"hits": []map[string]interface{}{
+					{"host_v1": map[string]interface{}{"resource": map[string]interface{}{"ip": "9.9.9.9"}}},
+				},
+				"total_hits":      100,
+				"next_page_token": "loop",
+			},
+		})
+	}))
+	t.Cleanup(server.Close)
+	session := newTestSession(t, server)
+
+	agent := &Agent{}
+	ch, err := agent.Query(context.Background(), session, &sources.Query{Query: "host", Limit: 10})
+	require.NoError(t, err)
+
+	var gotErr error
+	for res := range ch {
+		if res.Error != nil {
+			gotErr = res.Error
+		}
+	}
+	require.Error(t, gotErr)
+	require.Contains(t, gotErr.Error(), "repeated next_page_token")
+	require.Equal(t, int32(2), requests.Load())
+}
