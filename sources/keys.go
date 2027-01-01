@@ -24,6 +24,7 @@ type Keys struct {
 	NerdyDataToken  string
 	SubdomainCenter string
 	ModatKey        string
+	SearchApiKey    string
 }
 
 func (keys Keys) Empty() bool {
@@ -48,7 +49,8 @@ func (keys Keys) Empty() bool {
 		keys.Daydaymap == "" &&
 		keys.NerdyDataToken == "" &&
 		keys.SubdomainCenter == "" &&
-		keys.ModatKey == ""
+		keys.ModatKey == "" &&
+		keys.SearchApiKey == ""
 }
 
 func (keys Keys) HasKeysFor(agent string) bool {

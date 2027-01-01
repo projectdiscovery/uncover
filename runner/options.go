@@ -68,6 +68,7 @@ type Options struct {
 	ScanMalware          goflags.StringSlice
 	SubdomainCenter      goflags.StringSlice
 	Modat                goflags.StringSlice
+	SearchApi            goflags.StringSlice
 	DisableUpdateCheck   bool
 	CheckCredits         bool
 }
@@ -80,7 +81,7 @@ func ParseOptions() *Options {
 
 	flagSet.CreateGroup("input", "Input",
 		flagSet.StringSliceVarP(&options.Query, "query", "q", nil, "search query, supports: stdin,file,config input (example: -q 'example query', -q 'query.txt')", goflags.FileStringSliceOptions),
-		flagSet.StringSliceVarP(&options.Engine, "engine", "e", nil, "search engine to query (shodan,shodan-idb,fofa,censys,quake,hunter,zoomeye,netlas,publicwww,criminalip,hunterhow,google,odin,onyphe,driftnet,greynoise,daydaymap,nerdydata,scanmalware,subdomaincenter,modat) (default shodan)", goflags.FileNormalizedStringSliceOptions),
+		flagSet.StringSliceVarP(&options.Engine, "engine", "e", nil, "search engine to query (shodan,shodan-idb,fofa,censys,quake,hunter,zoomeye,netlas,publicwww,criminalip,hunterhow,google,odin,onyphe,driftnet,greynoise,daydaymap,nerdydata,scanmalware,subdomaincenter,modat,searchapi) (default shodan)", goflags.FileNormalizedStringSliceOptions),
 		flagSet.StringSliceVarP(&options.AwesomeSearchQueries, "awesome-search-queries", "asq", nil, "use awesome search queries to discover exposed assets on the internet (example: -asq 'jira')", goflags.FileStringSliceOptions),
 	)
 
@@ -106,6 +107,7 @@ func ParseOptions() *Options {
 		flagSet.StringSliceVarP(&options.ScanMalware, "scanmalware", "sm", nil, "search query for ScanMalware (example: -scanmalware 'domain:*.example.com')", goflags.FileStringSliceOptions),
 		flagSet.StringSliceVarP(&options.SubdomainCenter, "subdomaincenter", "sdc", nil, "subdomain label to search for with subdomain center (example: -subdomaincenter 'vpn domain:example.com')", goflags.FileStringSliceOptions),
 		flagSet.StringSliceVarP(&options.Modat, "modat", "md", nil, "search query for modat (example: -modat 'query.txt')", goflags.FileStringSliceOptions),
+		flagSet.StringSliceVarP(&options.SearchApi, "searchapi", "sa", nil, "search query for google through searchapi (example: -searchapi 'query.txt')", goflags.FileStringSliceOptions),
 		flagSet.BoolVarP(&options.CheckCredits, "check-credits", "cc", false, "check remaining credits for configured providers"),
 		flagSet.BoolVar(&options.CheckCredits, "credits", false, "check remaining credits for configured providers"),
 	)
@@ -189,7 +191,8 @@ func ParseOptions() *Options {
 		len(options.NerdyData),
 		len(options.ScanMalware),
 		len(options.SubdomainCenter),
-		len(options.Modat)) {
+		len(options.Modat),
+		len(options.SearchApi)) {
 		if !options.CheckCredits {
 			options.Engine = append(options.Engine, "shodan")
 		}
@@ -291,7 +294,8 @@ func (options *Options) validateOptions() error {
 		len(options.NerdyData),
 		len(options.ScanMalware),
 		len(options.SubdomainCenter),
-		len(options.Modat)) {
+		len(options.Modat),
+		len(options.SearchApi)) {
 		return errors.New("no query provided")
 	}
 
@@ -319,7 +323,8 @@ func (options *Options) validateOptions() error {
 		len(options.NerdyData),
 		len(options.ScanMalware),
 		len(options.SubdomainCenter),
-		len(options.Modat)) {
+		len(options.Modat),
+		len(options.SearchApi)) {
 		return errors.New("no engine specified")
 	}
 
@@ -368,6 +373,7 @@ func appendAllQueries(options *Options) {
 	appendQuery(options, "scanmalware", options.ScanMalware...)
 	appendQuery(options, "subdomaincenter", options.SubdomainCenter...)
 	appendQuery(options, "modat", options.Modat...)
+	appendQuery(options, "searchapi", options.SearchApi...)
 }
 
 func (options *Options) useAwesomeSearchQueries(awesomeSearchQueries []string) error {
