@@ -14,8 +14,6 @@ type Keys struct {
 	CriminalIPToken string
 	PublicwwwToken  string
 	HunterHowToken  string
-	GoogleKey       string
-	GoogleCX        string
 	OdinToken       string
 	OnypheKey       string
 	DriftnetToken   string
@@ -39,8 +37,6 @@ func (keys Keys) Empty() bool {
 		keys.CriminalIPToken == "" &&
 		keys.PublicwwwToken == "" &&
 		keys.HunterHowToken == "" &&
-		keys.GoogleKey == "" &&
-		keys.GoogleCX == "" &&
 		keys.OdinToken == "" &&
 		keys.OnypheKey == "" &&
 		keys.DriftnetToken == "" &&

@@ -31,7 +31,6 @@ type Provider struct {
 	CriminalIP []string `yaml:"criminalip"`
 	Publicwww  []string `yaml:"publicwww"`
 	HunterHow  []string `yaml:"hunterhow"`
-	Google     []string `yaml:"google"`
 	Odin       []string `yaml:"odin"`
 	Onyphe     []string `yaml:"onyphe"`
 	Driftnet   []string `yaml:"driftnet"`
@@ -113,14 +112,6 @@ func (provider *Provider) GetKeys() Keys {
 	if len(provider.HunterHow) > 0 {
 		keys.HunterHowToken = provider.HunterHow[rand.Intn(len(provider.HunterHow))]
 	}
-	if len(provider.Google) > 0 {
-		googleKeys := provider.Google[rand.Intn(len(provider.Google))]
-		parts := strings.Split(googleKeys, ":")
-		if len(parts) == 2 {
-			keys.GoogleKey = parts[0]
-			keys.GoogleCX = parts[1]
-		}
-	}
 	if len(provider.Odin) > 0 {
 		keys.OdinToken = provider.Odin[rand.Intn(len(provider.Odin))]
 	}
@@ -197,7 +188,6 @@ func (provider *Provider) LoadProviderKeysFromEnv() {
 	}
 	provider.Fofa = appendIfAllExists(provider.Fofa, "FOFA_EMAIL", "FOFA_KEY")
 	provider.Censys = appendIfAllExists(provider.Censys, "CENSYS_API_TOKEN", "CENSYS_ORGANIZATION_ID")
-	provider.Google = appendIfAllExists(provider.Google, "GOOGLE_API_KEY", "GOOGLE_API_CX")
 	provider.Odin = appendIfExists(provider.Odin, "ODIN_API_KEY")
 	provider.Onyphe = appendIfExists(provider.Onyphe, "ONYPHE_API_KEY")
 	provider.GreyNoise = appendIfExists(provider.GreyNoise, "GREYNOISE_API_KEY")
@@ -218,7 +208,6 @@ func (provider *Provider) HasKeys() bool {
 		len(provider.Netlas) > 0,
 		len(provider.CriminalIP) > 0,
 		len(provider.HunterHow) > 0,
-		len(provider.Google) > 0,
 		len(provider.Publicwww) > 0,
 		len(provider.Odin) > 0,
 		len(provider.Onyphe) > 0,

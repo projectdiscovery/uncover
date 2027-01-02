@@ -12,7 +12,6 @@ import (
 	"github.com/projectdiscovery/uncover/sources/agent/daydaymap"
 	"github.com/projectdiscovery/uncover/sources/agent/driftnet"
 	"github.com/projectdiscovery/uncover/sources/agent/fofa"
-	"github.com/projectdiscovery/uncover/sources/agent/google"
 	"github.com/projectdiscovery/uncover/sources/agent/greynoise"
 	"github.com/projectdiscovery/uncover/sources/agent/hunter"
 	"github.com/projectdiscovery/uncover/sources/agent/hunterhow"
@@ -84,8 +83,6 @@ func New(opts *Options) (*Service, error) {
 			s.Agents = append(s.Agents, &publicwww.Agent{})
 		case "hunterhow":
 			s.Agents = append(s.Agents, &hunterhow.Agent{})
-		case "google":
-			s.Agents = append(s.Agents, &google.Agent{})
 		case "odin":
 			s.Agents = append(s.Agents, &odin.Agent{})
 		case "onyphe":
@@ -210,7 +207,7 @@ func (s *Service) ExecuteWithCallback(ctx context.Context, callback func(result 
 // AllAgents returns all supported uncover Agents
 func (s *Service) AllAgents() []string {
 	return []string{
-		"shodan", "censys", "fofa", "shodan-idb", "quake", "hunter", "zoomeye", "netlas", "criminalip", "publicwww", "hunterhow", "google", "odin", "onyphe", "driftnet", "greynoise", "daydaymap", "nerdydata", "scanmalware", "subdomaincenter", "modat",
+		"shodan", "censys", "fofa", "shodan-idb", "quake", "hunter", "zoomeye", "netlas", "criminalip", "publicwww", "hunterhow", "odin", "onyphe", "driftnet", "greynoise", "daydaymap", "nerdydata", "scanmalware", "subdomaincenter", "modat",
 	}
 }
 
