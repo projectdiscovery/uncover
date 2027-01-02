@@ -111,8 +111,6 @@ func isolateProviderConfig(t *testing.T) {
 		"FOFA_KEY",
 		"CENSYS_API_TOKEN",
 		"CENSYS_ORGANIZATION_ID",
-		"GOOGLE_API_KEY",
-		"GOOGLE_API_CX",
 		"ODIN_API_KEY",
 		"ONYPHE_API_KEY",
 		"GREYNOISE_API_KEY",

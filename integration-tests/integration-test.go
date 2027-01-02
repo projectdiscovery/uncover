@@ -28,7 +28,6 @@ var (
 		"netlas":          netlasTestcases{},
 		"criminalip":      criminalipTestcases{},
 		"hunterhow":       hunterhowTestcases{},
-		"google":          googleTestcases{},
 		"odin":            odinTestcases{},
 		"onyphe":          onypheTestcases{},
 		"greynoise":       greynoiseTestcases{},

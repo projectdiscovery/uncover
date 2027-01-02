@@ -35,7 +35,6 @@ var DefaultRateLimits = map[string]*ratelimit.Options{
 	"criminalip": {Key: "criminalip", MaxCount: 1, Duration: time.Second},
 	"publicwww":  {Key: "publicwww", MaxCount: 1, Duration: time.Minute},
 	"hunterhow":  {Key: "hunterhow", MaxCount: 1, Duration: 3 * time.Second},
-	"google":     {Key: "google", MaxCount: 1, Duration: 3 * time.Second},
 	"odin":       {Key: "odin", MaxCount: 1, Duration: time.Second},
 	"onyphe":     {Key: "onyphe", MaxCount: 1, Duration: time.Second},
 	"driftnet":   {Key: "driftnet", MaxCount: 5, Duration: time.Second},
@@ -240,7 +239,7 @@ func (s *Session) Do(request *retryablehttp.Request, source string) (*http.Respo
 }
 
 // credentialQueryParams are query parameter names engines use to pass API
-// keys in the URL (shodan, fofa, hunter and google all do).
+// keys in the URL (shodan, fofa and hunter all do).
 var credentialQueryParams = map[string]struct{}{
 	"key":     {},
 	"api-key": {},

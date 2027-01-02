@@ -74,5 +74,5 @@ func TestKeys_HasKeysFor(t *testing.T) {
 	keys.CriminalIPToken = "criminalip-token"
 	require.True(t, keys.HasKeysFor("criminalip"))
 
-	require.False(t, keys.HasKeysFor("google"))
+	require.False(t, keys.HasKeysFor("hunterhow"))
 }

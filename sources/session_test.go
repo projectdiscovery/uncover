@@ -38,7 +38,7 @@ func TestSessionRetry(t *testing.T) {
 }
 
 // A non-200 response must not leak API keys carried in the query string
-// (shodan, fofa, hunter and google all authenticate that way).
+// (shodan, fofa and hunter all authenticate that way).
 func TestSessionErrorRedactsCredentialParams(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
