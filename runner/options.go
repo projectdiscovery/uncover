@@ -13,6 +13,7 @@ import (
 	"github.com/projectdiscovery/gologger"
 	"github.com/projectdiscovery/gologger/formatter"
 	"github.com/projectdiscovery/gologger/levels"
+	"github.com/projectdiscovery/uncover"
 	"github.com/projectdiscovery/uncover/sources"
 	"github.com/projectdiscovery/utils/errkit"
 	fileutil "github.com/projectdiscovery/utils/file"
@@ -375,11 +376,18 @@ func (options *Options) useAwesomeSearchQueries(awesomeSearchQueries []string) e
 		return err
 	}
 
+	agents := (&uncover.Service{}).AllAgents()
 	// TODO: This is ugly. Improve this by adding direct query support in awesome-search-queries.
 	for _, query := range awesomeSearchQueries {
 		for _, engine := range queries {
 			if engine.Name == query {
 				for _, engine := range engine.Engines {
+					// the collection also has queries for engines that uncover
+					// does not support, such as google
+					if !slices.Contains(agents, engine.Platform) {
+						gologger.Info().Msgf("Skipping the %s queries of %s: the engine is not supported\n", engine.Platform, query)
+						continue
+					}
 					appendQuery(options, engine.Platform, engine.Queries...)
 				}
 			}
